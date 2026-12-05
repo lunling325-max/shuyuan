@@ -276,3 +276,44 @@ def test_switch_is_off_by_default(monkeypatch):
 
     monkeypatch.delenv(planner.NATIVE_TOOLS_ENV, raising=False)
     assert planner.native_tools_enabled() is False
+
+
+# ------------------------------------------------------------ 角色路由
+
+
+def test_route_picks_specialist_by_keyword():
+    from app.agent.roles import route
+
+    assert route("库里哪篇论文是被引用最多的基石论文？")[0].name == "analyst"
+    assert route("这篇论文用了几个注意力头？")[0].name == "reader"
+    assert route("arXiv 上最近有没有稀疏注意力的新论文？")[0].name == "explorer"
+    assert route("这份扫描件能识别吗？")[0].name == "inspector"
+
+
+def test_route_falls_back_to_general_without_keyword():
+    from app.agent.roles import route
+
+    role, keyword = route("帮我组织一下思路")
+    assert role.name == "general"
+    assert keyword == ""
+
+
+def test_role_limits_the_tool_space():
+    """路由的意义就是把选择空间缩小 —— 这里直接对工具子集断言。"""
+    from app.agent.registry import TOOLS
+    from app.agent.roles import route, tools_for
+
+    reader = tools_for(route("这篇论文用了几个注意力头？")[0], TOOLS)
+    assert "scan_pdf" not in reader.names(), "阅读角色不该带着扫描件工具"
+    assert "answer_question" in reader.names()
+
+    general = tools_for(route("帮我组织一下思路")[0], TOOLS)
+    assert set(general.names()) == set(TOOLS.names()), "通用角色必须拿到全部工具"
+
+
+def test_subset_keeps_everything_when_no_name_matches():
+    """裁到空集时返回原注册表：工具全没了比"路由失败"糟糕得多。"""
+    from app.agent.registry import TOOLS
+
+    same = TOOLS.subset(["不存在的工具"])
+    assert set(same.names()) == set(TOOLS.names())

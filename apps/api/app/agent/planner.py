@@ -33,6 +33,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from app.agent.roles import Role, tools_for
+
 from app.agent.registry import (
     TOOLS,
     ObservedEvidence,
@@ -263,9 +265,14 @@ def plan_task(
     llm_call: Callable[..., dict] | None = None,
     tools: ToolRegistry | None = None,
     max_steps: int = MAX_PLAN_STEPS,
+    role: Role | None = None,
 ) -> Plan:
     """让模型产出初始计划，并由服务端逐条校验、截断。"""
+    # 角色路由：在**这里**裁工具，保持"工具来源"只有一个（planner.TOOLS）。
+    # 放到路由层裁会绕过测试里 patch 的 planner.TOOLS —— 真踩到过。
     tools = tools if tools is not None else TOOLS
+    if role is not None:
+        tools = tools_for(role, tools)
     call = _resolve_llm(llm_call)
     limit = _clamp(max_steps, 1, MAX_RUN_STEPS)
 
@@ -690,9 +697,14 @@ def run_task(
     tools: ToolRegistry | None = None,
     max_steps: int = MAX_PLAN_STEPS,
     arxiv_fetch: Callable[[str], bytes] | None = None,
+    role: Role | None = None,
 ) -> AgentRun:
     """规划 → 执行 → 观测回喂 → 动态追加/收尾。"""
+    # 角色路由：在**这里**裁工具，保持"工具来源"只有一个（planner.TOOLS）。
+    # 放到路由层裁会绕过测试里 patch 的 planner.TOOLS —— 真踩到过。
     tools = tools if tools is not None else TOOLS
+    if role is not None:
+        tools = tools_for(role, tools)
     limit = _clamp(max_steps, 1, MAX_RUN_STEPS)
     call = _resolve_llm(llm_call)
 

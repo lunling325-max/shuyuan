@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent.planner import Plan, plan_task, run_task
 from app.agent.registry import TOOLS
+from app.agent.roles import route, tools_for
 from app.api import deps
 
 router = APIRouter()
@@ -51,6 +52,8 @@ class AgentPlanStepOut(BaseModel):
 
 class AgentPlanOut(BaseModel):
     task: str
+    role: str = Field(default="general", description="本次由哪个专才角色处理（Multi-Agent 路由结果）")
+    role_keyword: str = Field(default="", description="命中的路由关键词；空表示落到通用角色")
     steps: list[AgentPlanStepOut]
     degraded: bool = Field(description="True=模型不可用，steps 是规则式降级计划")
     notes: list[str] = Field(default_factory=list, description="被丢弃的步骤及原因")
@@ -79,6 +82,7 @@ class AgentEvidenceOut(BaseModel):
 
 class AgentRunOut(BaseModel):
     task: str
+    role: str = Field(default="general", description="本次由哪个专才角色处理")
     plan: AgentPlanOut = Field(description="初始计划；执行中追加的步骤只出现在 trace 里")
     trace: list[AgentTraceOut]
     answer: str
@@ -117,17 +121,25 @@ def agent_tools() -> AgentToolsOut:
 def agent_plan(req: AgentPlanRequest) -> AgentPlanOut:
     """只规划不执行：便宜、可解释，用来展示 Task Planning。"""
     papers = _papers_or_400()
-    return _plan_out(plan_task(req.task, papers))
+    role, keyword = route(req.task)
+    plan = plan_task(req.task, papers, role=role)
+    out = _plan_out(plan)
+    out.role, out.role_keyword = role.name, keyword
+    return out
 
 
 @router.post("/api/agent/run", response_model=AgentRunOut)
 def agent_run(req: AgentPlanRequest) -> AgentRunOut:
     """规划 + 执行 + 动态追加 + 收尾，返回完整 trace。"""
     papers = _papers_or_400()
-    result = run_task(req.task, papers)
+    role, keyword = route(req.task)
+    result = run_task(req.task, papers, role=role)
+    plan_out = _plan_out(result.plan)
+    plan_out.role, plan_out.role_keyword = role.name, keyword
     return AgentRunOut(
         task=result.task,
-        plan=_plan_out(result.plan),
+        role=role.name,
+        plan=plan_out,
         trace=[
             AgentTraceOut(
                 step=entry.step,

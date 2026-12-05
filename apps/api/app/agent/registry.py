@@ -206,6 +206,20 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return list(self._tools)
 
+    def subset(self, names) -> "ToolRegistry":
+        """按名字裁一个子集，用于角色路由。
+
+        只保留存在的工具名；一个都不剩时返回**原注册表**而不是空表 ——
+        空表会让模型无工具可用，比"没路由成功"糟糕得多。
+        """
+        picked = [n for n in names if n in self._tools]
+        if not picked:
+            return self
+        out = ToolRegistry()
+        for n in picked:
+            out.register(self._tools[n])
+        return out
+
     def describe(self) -> list[dict[str, Any]]:
         return [
             {
