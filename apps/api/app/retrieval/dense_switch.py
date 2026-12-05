@@ -20,6 +20,12 @@ from app.retrieval.embeddings import load_embedder
 ENV_VAR = "RETRIEVAL_DENSE"
 _TRUTHY = frozenset({"1", "true", "on"})
 
+# 超过这个块数就不建向量索引，直接退回纯词法。
+# 依据（本机实测，2026-12-05）：28 块的论文冷启动 4.4 秒、进程内存 +1.0 GB；
+# 780 块的 541 页教材首次请求 78.5 秒、进程内存涨到 3.3 GB —— 在 2C4G 的演示机上
+# 这就是一次 OOM。演示要的是「能开能关」，不是「任何文档都硬上」。
+MAX_CHUNKS_FOR_DENSE = 200
+
 # 只有测试或被别的代码构造出来的假 paper 才没有 `_lock`；给一个进程级兜底，
 # 保证"同一篇只建一次"在那种情况下也成立。
 _FALLBACK_LOCK = threading.Lock()
@@ -52,7 +58,7 @@ def dense_for(paper) -> DenseIndex | None:
 
         try:
             chunks = getattr(paper, "chunks", None) or []
-            if not chunks:
+            if not chunks or len(chunks) > MAX_CHUNKS_FOR_DENSE:
                 return None
             embedder = load_embedder()
             if embedder is None:  # 模型或依赖缺失：降级到纯词法

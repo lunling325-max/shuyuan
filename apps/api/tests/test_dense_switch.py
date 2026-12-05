@@ -149,3 +149,22 @@ def test_trace_defaults_to_false_without_dense(monkeypatch):
     trace: dict = {}
     retrieve("alpha", retriever=_EmptyRetriever(), expand=False, k=2, trace=trace)
     assert trace["dense_channel"] is False
+
+def test_large_document_skips_dense(monkeypatch):
+    """块数超过上限的文档不建向量索引：780 块实测要 78.5 秒、3.3 GB 内存。
+
+    这道护栏是拿一台 2C4G 演示机换来的教训 —— 开了开关再问一本 541 页的教材，
+    机器直接失去响应，SSH 都连不上。
+    """
+    from app.retrieval import dense_switch
+
+    class Paper:
+        def __init__(self, n):
+            self.chunks = [object()] * n
+
+    monkeypatch.setenv(dense_switch.ENV_VAR, "1")
+    calls = []
+    monkeypatch.setattr(dense_switch, "load_embedder", lambda: calls.append(1) or None)
+
+    assert dense_switch.dense_for(Paper(dense_switch.MAX_CHUNKS_FOR_DENSE + 1)) is None
+    assert calls == [], "超限的文档连模型都不该加载"
