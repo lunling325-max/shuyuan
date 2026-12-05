@@ -7,7 +7,7 @@
 的样本：`get_text()` 拿到空串，页面靠 OCR 才能读出字。
 
 区别写在文件名里（`_scan` 而不是 `_img`），免得和组委会那份混淆；
-生成结果也记进 `pdf/SOURCES.md`。
+生成结果也记进 `docs/PAPER-SOURCES.md`。
 
 用法（在项目根目录）：
     PYTHONUTF8=1 uv run --with pymupdf python scripts/make_scan_sample.py \
