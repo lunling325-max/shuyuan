@@ -1,6 +1,8 @@
 # 溯源 · 科研助手 —— 技术文档
 
-> **在线演示**：http://101.37.190.214:8017/　｜　**源码**：https://github.com/lunling325-max/shuyuan
+> **在线演示**：http://101.37.190.214:8017/（实例按周期续费；不可用时见 README 的「快速开始」，本机一条命令启动）
+>
+> **源码**：https://github.com/lunling325-max/shuyuan
 
 ## 摘要
 
@@ -39,14 +41,14 @@
 <div class="row l3"><span class="t">4.1 起点：词法通道对中文完全失明</span><span class="p">9</span></div>
 <div class="row l3"><span class="t">4.2 评测集与结论</span><span class="p">9</span></div>
 <div class="row l3"><span class="t">4.3 断网也要能用：内置术语表（离线跨语言）</span><span class="p">10</span></div>
-<div class="row l3"><span class="t">4.4 评测方法本身的一个教训</span><span class="p">10</span></div>
-<div class="row l3"><span class="t">4.5 划词翻译：只翻选中的那一句</span><span class="p">10</span></div>
+<div class="row l3"><span class="t">4.4 评测方法本身的一个教训</span><span class="p">11</span></div>
+<div class="row l3"><span class="t">4.5 划词翻译：只翻选中的那一句</span><span class="p">11</span></div>
 <div class="row l3"><span class="t">4.6 长文档：章节粗筛 → 块级检索</span><span class="p">11</span></div>
 <div class="row"><span class="t">5. 关键技术三：多模态解析</span><span class="p">11</span></div>
 <div class="row l3"><span class="t">5.1 扫描件：无文字层 PDF</span><span class="p">11</span></div>
 <div class="row l3"><span class="t">5.2 表格：把版面还原成行×列</span><span class="p">12</span></div>
 <div class="row l3"><span class="t">5.3 插图</span><span class="p">13</span></div>
-<div class="row l3"><span class="t">5.4 章节标题：字号门槛是量出来的</span><span class="p">13</span></div>
+<div class="row l3"><span class="t">5.4 章节标题：字号门槛是量出来的</span><span class="p">14</span></div>
 <div class="row l3"><span class="t">5.5 图文互链：正文的「Figure 9」与图注卡片之间</span><span class="p">14</span></div>
 <div class="row l3"><span class="t">5.6 作者与机构：只认版面，认不出就留空</span><span class="p">15</span></div>
 <div class="row l3"><span class="t">5.7 公式：只认作者写了编号的那些</span><span class="p">16</span></div>
