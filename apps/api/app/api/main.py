@@ -73,6 +73,7 @@ from app.rag.bilingual import translate_chunk
 from app.rag.copilot import build_outline
 from app.rag.query import expand_query, retrieve
 from app.retrieval.bm25 import Hit
+from app.retrieval.dense_switch import dense_for
 from app.versioning import Relation, classify, diff_versions, jaccard
 from app.versioning_summary import DiffSummary, change_to_dict, summarize_diff
 
@@ -551,7 +552,7 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
     trace: dict = {}
     hits = retrieve(
         req.question, retriever=paper.bm25, k=req.k, expand=req.expand,
-        queries=queries, trace=trace,
+        queries=queries, trace=trace, dense=dense_for(paper),
     )
     candidate_chunks = trace.get("candidates", 0) if trace.get("narrowed") else 0
 
@@ -564,6 +565,7 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
             took_ms=int((time.perf_counter() - t0) * 1000),
             corpus_chunks=trace.get("corpus", 0),
             candidate_chunks=candidate_chunks,
+            dense_channel=bool(trace.get("dense_channel")),
             mode="retrieve",
             scanned=paper.scanned,
         )
@@ -598,6 +600,7 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
         took_ms=int((time.perf_counter() - t0) * 1000),
         corpus_chunks=trace.get("corpus", 0),
         candidate_chunks=candidate_chunks,
+        dense_channel=bool(trace.get("dense_channel")),
         mode="answer",
         scanned=paper.scanned,
     )

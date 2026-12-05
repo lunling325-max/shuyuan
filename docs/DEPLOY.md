@@ -225,7 +225,7 @@ PAPER_TRACKING_SCHEDULER=0
 | 容器一直 `Restarting`，日志是 `PermissionError: '/app/data/papers'` | `./data` 是 bind mount，宿主机由 root 创建，容器内是 uid 10001 | `chown -R 10001:10001 data` 后 `docker compose up -d --force-recreate api`（第 5 步已包含属主修复） |
 | 上传扫描件返回 422「本机没有可用的 OCR 引擎」，但镜像里明明装了 rapidocr | `python:3.11-slim` 缺 OpenCV 依赖的 `libxcb.so.1` / `libGL.so.1`，`import cv2` 直接 ImportError，被业务层当成「没装 OCR」 | Dockerfile 的 runtime 层已补 `libgl1 libglib2.0-0 libxcb1`；自查：`docker compose exec -T api python -c "import cv2; print(cv2.__version__)"` |
 | 扫描件第一次识别很慢 | RapidOCR 是 CPU 推理，实测单页 13–27 秒 | 演示前先把要用的扫描件跑一遍，结果会落盘缓存，现场就是秒开 |
-| 向量检索不可用 | 镜像里不带 `models/bge-small-en-v1.5`（128 MB，未入库） | 默认走纯词法 BM25，够用；确实要用就把模型放到 `./models/` 并解开 compose 里那行注释 |
+| 向量检索不可用 | 镜像里不带 `models/bge-small-en-v1.5`（128 MB，未入库）；即使挂了模型，不设 `RETRIEVAL_DENSE=1` 也不会启用 | 默认走纯词法 BM25，够用；要用就把模型放到 `./models/`、解开 compose 里那行注释，并设 `RETRIEVAL_DENSE=1` |
 | 首屏 3 秒以上才打开 | 首次访问要加载前端与建索引 | 演示前先访问一次预热 |
 | 「订阅追踪」点「立即抓取」要等十几秒 | 一次性向 arXiv 拉 40 条（约 100 KB），服务器到 arXiv 实测 13 KB/s 上下 | 属正常：按钮上带秒表，超过 90 秒会放弃并说明原因，订阅不受影响 |
 | 公网流量被刷 | 20 GiB 免费额度，PDF 每篇 2–3 MB | 结束后删掉安全组里 8017 那条规则 |

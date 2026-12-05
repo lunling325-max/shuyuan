@@ -59,6 +59,7 @@ from app.api.schemas import QARequest
 from app.guardrails.citation import verify_claims
 from app.rag.answer import SYSTEM_PROMPT
 from app.rag.query import expand_query, retrieve
+from app.retrieval.dense_switch import dense_for
 from app.rag.streaming import (
     build_answer_user,
     claims_payload,
@@ -79,6 +80,7 @@ def _done_payload(t0: float, paper, trace: dict | None) -> dict:
         "scanned": paper.scanned,
         "corpus_chunks": t.get("corpus", 0) if narrowed else 0,
         "candidate_chunks": t.get("candidates", 0) if narrowed else 0,
+        "dense_channel": bool(t.get("dense_channel")),
     }
 
 
@@ -103,6 +105,7 @@ def _prepare(paper, req: QARequest):
             expand=req.expand,
             queries=queries,
             trace=trace,
+            dense=dense_for(paper),
         )
         return queries, hits, None, trace
     except Exception:  # noqa: BLE001 —— 检索/词法索引的异常类型不可枚举
@@ -110,9 +113,13 @@ def _prepare(paper, req: QARequest):
         return queries or [req.question], [], ("retrieve", "检索阶段失败，请稍后重试"), trace
 
 
-def _verify(paper, claims):
-    """跑完整引用校验。同步函数，供线程池调用（TextIndex 首次构建可能较慢）。"""
-    return verify_claims(claims, {paper.id: paper.text_index})
+def _verify(paper, claims, hits):
+    """跑完整引用校验。同步函数，供线程池调用（TextIndex 首次构建可能较慢）。
+
+    `hits` 是本次召回的证据块：引用的落点必须落在这些块内，
+    否则模型可以抄论文任意位置的真实句子来支撑一条本轮没召回的结论。
+    """
+    return verify_claims(claims, {paper.id: paper.text_index}, evidence={paper.id: hits})
 
 
 def _llm_message(exc: BaseException) -> str:
@@ -219,7 +226,7 @@ async def _event_stream(
         return
 
     try:
-        verified = await run_in_threadpool(_verify, paper, claims)
+        verified = await run_in_threadpool(_verify, paper, claims, hits)
     except Exception:  # noqa: BLE001
         yield sse("error", {"stage": "verify", "message": "引用校验失败，请稍后重试"})
         return

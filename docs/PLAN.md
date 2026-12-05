@@ -21,7 +21,7 @@
 | 解析 | PyMuPDF 1.28 + RapidOCR（PP-OCRv4 的 ONNX 版） | 表格网格、词级坐标、扫描件识别都在同一套依赖里 |
 | 检索 | 自研 BM25 + 单复数归并 + RRF 融合；可选 BGE-small 的 ONNX 通道 | 12 篇文献的规模下，向量库的增益低于"多一个服务就多一个起不来的可能" |
 | 生成 | DeepSeek（HTTP），不可用时整条链路降级而不是报错 | 断网/欠费时演示不能白屏 |
-| Agent | 自研 planner：两阶段规划 + 动态重规划 + 10 个工具 + 参数校验 | 一轮运行上限 9 步，状态机换不来什么，却要绑定框架的 schema |
+| Agent | 自研 planner：两阶段规划 + 动态重规划 + 10 个工具 + 参数校验 | 一轮运行规划 8 步、执行 12 步，状态机换不来什么，却要绑定框架的 schema |
 | 图论 | 手写 PageRank 与力导向布局（`app/citegraph.py`） | 算法本身二十行，不引 networkx |
 | 存储 | 每篇一个 JSON sidecar + 磁盘缓存（OCR / 图表） | 单机单用户，数据量小；代价见 §4 |
 
@@ -30,7 +30,7 @@
 | 原计划 | 换成 | 理由（可核对） |
 |---|---|---|
 | Next.js 14 + TS + Tailwind + shadcn | 单文件 HTML/CSS/JS | 没有构建步骤就没有"npm 装不上"这一类故障；评委 clone 下来只需要 uv |
-| LangGraph 编排 | 自研 planner（`app/agent/planner.py`） | 单进程、单用户、9 步上限；工具注册表 + Pydantic 校验已经覆盖"模型给的名字和参数都不可信"这件事 |
+| LangGraph 编排 | 自研 planner（`app/agent/planner.py`） | 单进程、单用户、规划 8 步上限；工具注册表 + Pydantic 校验已经覆盖"模型给的名字和参数都不可信"这件事 |
 | Qdrant + BGE-M3 + bge-reranker | BM25 + RRF + 可选 BGE-small ONNX | 实测密集通道在"中文问英文库"上要配检索词扩展才有效（E-004）；先证明词法够用，再谈向量 |
 | PostgreSQL | JSON sidecar | 没有并发写、没有跨表查询；换来的是"删一篇文献要同时删内存、sidecar、落盘副本"这类一致性坑（E-017 真翻过车） |
 | PaddleOCR | RapidOCR | 同是 PP-OCRv4 的中英模型，纯 wheel 随 `uv sync` 装好；Tesseract 要另装可执行文件与语言包，装不上这条用例就是 0 分（E-018） |

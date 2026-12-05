@@ -109,9 +109,14 @@ def parse_claims(raw: dict, ids: dict[str, str]) -> list[Claim]:
 def verify_comparison(
     claims: list[Claim],
     indexes: dict[str, TextIndex],
+    evidence: dict[str, list] | None = None,
 ) -> list[VerifiedClaim]:
-    """按论文分别校验。`indexes` 的键是 paper_id，与 Quote.doc 对齐。"""
-    return verify_claims(claims, indexes)
+    """按论文分别校验。`indexes` 的键是 paper_id，与 Quote.doc 对齐。
+
+    `evidence` 是每篇论文本轮召回的证据块；传了它，引用就必须落在自己的
+    证据块内 —— 跨文献对比时这条尤其关键，否则 A 的结论可以引用 B 里任意句子。
+    """
+    return verify_claims(claims, indexes, evidence=evidence)
 
 
 def build_user(question: str, evidence: dict[str, list[Hit]], titles: dict[str, str]) -> str:

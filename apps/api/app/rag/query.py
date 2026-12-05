@@ -107,7 +107,11 @@ def retrieve(
     # 只在纯词法通道上做 —— 向量通道没有"章节"这个概念，混进来只会让两条路不一致。
     # 粗筛结果不够 k 条时**整条退回全局检索**：宁可多花时间，也不能让召回缩水。
     if trace is not None:
-        trace.update({"narrowed": False, "candidates": 0, "corpus": 0})
+        trace.update({
+            "narrowed": False, "candidates": 0, "corpus": 0,
+            # 本次是否真的把向量通道接进来了（不等于"向量召回到了结果"）。
+            "dense_channel": dense is not None,
+        })
     if retriever is not None and dense is None:
         sections = _section_index(retriever)
         if sections is not None:

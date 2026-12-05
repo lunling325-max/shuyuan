@@ -217,6 +217,9 @@ class Paper:
     abstract: str = ""
     _index: TextIndex | None = field(default=None, repr=False)
     _bm25: BM25 | None = field(default=None, repr=False)
+    # 向量索引：只有 RETRIEVAL_DENSE 打开时才会被 dense_switch 填上，
+    # 默认 None —— 与 `_bm25` 一样是"第一次用到才建"的懒加载缓存。
+    _dense: object | None = field(default=None, repr=False)
     _fingerprint: set[str] | None = field(default=None, repr=False)
     _refs: list | None = field(default=None, repr=False)
     _visuals: object | None = field(default=None, repr=False)

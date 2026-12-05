@@ -128,5 +128,5 @@ def answer_question(
     raw = llm_call(user, system=SYSTEM_PROMPT)
 
     claims = _parse_claims(raw, doc_id)
-    verified = verify_claims(claims, {doc_id: index})
+    verified = verify_claims(claims, {doc_id: index}, evidence={doc_id: hits})
     return Answer(question=question, claims=verified, evidence=hits, raw=raw)

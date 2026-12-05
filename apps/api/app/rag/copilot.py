@@ -26,6 +26,7 @@ from app.parsing.chunker import Chunk
 from app.rag.evidence import body_chunks, is_reference_list
 from app.rag.query import expand_query, retrieve
 from app.rag.works import one_version_per_work
+from app.retrieval.dense_switch import dense_for
 
 if TYPE_CHECKING:  # 只为类型标注，避免 rag 层在运行时反向依赖 HTTP 层
     from app.api.registry import Paper
@@ -116,6 +117,7 @@ def collect_evidence(
                 k=per_paper,
                 expand=False,
                 queries=queries,
+                dense=dense_for(paper),
             )
         except Exception:  # noqa: BLE001 —— 单篇索引坏了不该拖垮整个 Copilot
             continue

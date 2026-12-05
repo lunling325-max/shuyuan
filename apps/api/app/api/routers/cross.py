@@ -35,6 +35,7 @@ from app.rag.compare import (
     verify_comparison,
 )
 from app.rag.query import expand_query, retrieve
+from app.retrieval.dense_switch import dense_for
 
 router = APIRouter()
 
@@ -92,6 +93,10 @@ class CompareOut(BaseModel):
     took_ms: int
     degraded: bool = False
     notes: list[str] = Field(default_factory=list, description="降级或跳过的原因")
+    dense_channel: bool = Field(
+        default=False,
+        description="True=本次召回至少有一篇接入了向量通道",
+    )
 
 
 def _resolve(paper_ids: list[str]) -> list[tuple[str, object]]:
@@ -101,7 +106,9 @@ def _resolve(paper_ids: list[str]) -> list[tuple[str, object]]:
     return [(LABELS[i], deps.get_paper(pid)) for i, pid in enumerate(paper_ids)]
 
 
-def _retrieve_all(pairs, question: str, k: int, *, expand: bool) -> tuple[list[str], dict]:
+def _retrieve_all(
+    pairs, question: str, k: int, *, expand: bool
+) -> tuple[list[str], dict, bool]:
     """每篇各召回一批。检索式只扩展一次，三篇共用同一组检索词 ——
 
     分别扩展会让"B 里召回的都是 B 的术语"，两边看起来都很有料，
@@ -109,9 +116,15 @@ def _retrieve_all(pairs, question: str, k: int, *, expand: bool) -> tuple[list[s
     """
     queries = expand_query(question) if expand else [question]
     evidence: dict[str, list] = {}
+    dense_used = False
     for label, paper in pairs:
-        evidence[label] = retrieve(question, retriever=paper.bm25, k=k, queries=queries)
-    return queries, evidence
+        trace: dict = {}
+        evidence[label] = retrieve(
+            question, retriever=paper.bm25, k=k, queries=queries,
+            dense=dense_for(paper), trace=trace,
+        )
+        dense_used = dense_used or bool(trace.get("dense_channel"))
+    return queries, evidence, dense_used
 
 
 def _to_comparison(pairs, question: str, evidence: dict, raw: dict) -> Comparison:
@@ -120,7 +133,9 @@ def _to_comparison(pairs, question: str, evidence: dict, raw: dict) -> Compariso
     comparison = Comparison(question=question, papers=papers, evidence=evidence)
     claims = parse_claims(raw, {label: paper.id for label, paper in pairs})
     indexes = {paper.id: paper.text_index for _label, paper in pairs}
-    comparison.claims = verify_comparison(claims, indexes)
+    # 证据是按 A/B/C 标签收集的，校验器按 paper_id 查，这里换一次键
+    evidence_by_id = {paper.id: evidence.get(label, []) for label, paper in pairs}
+    comparison.claims = verify_comparison(claims, indexes, evidence=evidence_by_id)
     return comparison
 
 
@@ -131,7 +146,7 @@ async def compare_papers(req: CompareRequest) -> CompareOut:
     k = req.clipped_k()
 
     try:
-        _queries, evidence = await run_in_threadpool(
+        _queries, evidence, dense_used = await run_in_threadpool(
             _retrieve_all, pairs, req.question, k, expand=True
         )
     except Exception:  # noqa: BLE001 —— 检索失败不该把请求变成 500
@@ -181,6 +196,7 @@ async def compare_papers(req: CompareRequest) -> CompareOut:
             took_ms=int((time.perf_counter() - t0) * 1000),
             degraded=degraded,
             notes=notes,
+            dense_channel=dense_used,
         )
 
     papers = [PaperRef(label=label, id=paper.id, title=paper.title) for label, paper in pairs]

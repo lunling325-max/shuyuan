@@ -284,6 +284,7 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 | `ARXIV_TLS13` | 可选，设 `1` 就只用默认协议、不退回 TLS 1.2。不设时按主机自动选：连接建立失败时改用另一种协议重发一次，并记录成功的那一种（见 `docs/EXPERIMENTS.md` E-013、E-016） |
 | `PAPER_TRACKING_SCHEDULER` | 可选，设 `0` 关掉 arXiv 追踪的后台定时器（每 60 秒检查一次是否有到期的订阅）。单测里默认关着（见 `docs/EXPERIMENTS.md` E-042） |
 | `SEMANTIC_SCHOLAR_API_KEY` | 可选。不配时 Semantic Scholar 作为一个来源会被限流（429），界面标注为「暂不可用」，其余来源不受影响 |
+| `RETRIEVAL_DENSE` | 可选。设 `1` 时问答额外并行一条向量通道（需本地 `models/bge-small-en-v1.5`）；不设则纯词法。实测向量通道在这套语料上没有净增益（E-004），默认关闭 |
 
 `.env` 已在 `.gitignore` 里，密钥不进仓库。
 
@@ -337,6 +338,7 @@ docker run --rm -p 8017:8017 \
 | `ARXIV_TLS13` | 否 | 空（按主机自动在 1.3 / 1.2 之间试） | 设 `1` 只走默认协议，不再退回 TLS 1.2 |
 | `SEMANTIC_SCHOLAR_API_KEY` | 否 | 空 | 填了才走 Semantic Scholar；不填则这一路稳定 429，界面标为「暂不可用」 |
 | `PAPER_TRACKING_SCHEDULER` | 否 | 开（每 60 秒一跳） | 设 `0` 关掉 arXiv 追踪的后台定时器 |
+| `RETRIEVAL_DENSE` | 否 | 空（纯词法） | 设 `1` 时并行一条向量通道，需同时挂 `models/` |
 | `PORT` | 否 | `8017` | 仅 Docker 启动命令使用；应用代码不直接读取 |
 
 `.env.example` 只含占位符。密钥通过 `env_file` / `--env-file` / `-e` 注入，**不要写进 Dockerfile、
@@ -348,8 +350,10 @@ docker run --rm -p 8017:8017 \
 - 镜像内声明了 `VOLUME ["/app/data"]`，即使不用 Compose 也不会把资料写进镜像层。
 - Linux 宿主机上容器以 UID 10001 运行；如果 `./data` 属于别的用户，会写不进去，
   可执行 `sudo chown -R 10001:10001 ./data`，或改用命名卷。
-- 向量检索是可选通道：默认走纯词法 BM25，不加载模型亦可运行。需要 `--dense` / `--hybrid` 时，
-  把本地 `models/` 只读挂到容器（Compose 文件里已留注释行）。
+- 向量检索是可选通道：默认走纯词法 BM25，不加载模型亦可运行。要开启时做两件事 ——
+  把本地 `models/` 只读挂进容器（Compose 文件里已留注释行），并设 `RETRIEVAL_DENSE=1`。
+  两者缺一不可：只挂模型不会自动启用，因为向量通道在这套语料上没有净增益（E-004），
+  默认关闭是有意为之。问答返回体的 `dense_channel` 字段表示这次有没有真的走向量。
 
 ### 健康检查
 

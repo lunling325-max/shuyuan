@@ -46,12 +46,25 @@ def client(registry, monkeypatch):
     return TestClient(app)
 
 
-def _quote_from(paper, limit: int = 140) -> str:
-    """从这篇论文的正文块里取一段，当作模型"逐字引用"的原文。
+def _quote_in(chunk, paper, limit: int = 140) -> str:
+    """从**指定的证据块**里取一段可被逐字命中的原文。
 
-    **必须先用 find() 自检**：首页那块（标题 + 作者 + 邮箱）在词流里是散开的，
-    拿它当前缀永远匹配不上，测试会假红。比硬编码一句安全：换一份 PDF 也不会
-    因为句子不同而失败。
+    校验器现在要求引用的落点落在本轮召回的块内，所以只能从证据块里取。
+    仍然先用 find() 自检：首页那块（标题 + 作者 + 邮箱）在词流里是散开的，
+    拿它当前缀永远匹配不上，测试会假红。
+    """
+    index = paper.text_index
+    text = chunk.text.strip()
+    for n in (limit, 100, 80, 60):
+        if len(text) >= n and index.find(text[:n]) is not None:
+            return text[:n]
+    raise AssertionError(f"证据块里没有可逐字命中的片段：{text[:40]}")
+
+
+def _quote_from(paper, limit: int = 140) -> str:
+    """从论文正文里取一段可被逐字命中的原文（不保证在证据块内）。
+
+    保留给「不传 evidence」的旧路径用；要求引用必须落在证据块内的用例请用 `_quote_in`。
     """
     index = paper.text_index
     for chunk in paper.chunks:
@@ -121,13 +134,21 @@ def test_compare_anchors_both_papers(client, registry, monkeypatch):
     paper_a = next(p for p in papers if p.filename == PDF_A.name)
     paper_b = next(p for p in papers if p.filename == PDF_B.name)
 
+    # 引用必须取自本轮召回的块：先按接口同样的参数算一次证据，再从中取原文。
+    # 模型的检索式扩展在假 LLM 下会失败并退回原问题，所以这里的 top-k 与接口一致。
+    from app.rag.query import retrieve
+
+    question = "这两篇的架构有什么不同？"
+    hits_a = retrieve(question, retriever=paper_a.bm25, k=2)
+    hits_b = retrieve(question, retriever=paper_b.bm25, k=2)
+
     payload = {
         "claims": [
             {
                 "text": "两篇都建立在注意力机制之上，但 BERT 是双向编码器。",
                 "quotes": [
-                    {"paper": "A", "quote": _quote_from(paper_a)},
-                    {"paper": "B", "quote": _quote_from(paper_b)},
+                    {"paper": "A", "quote": _quote_in(hits_a[0].chunk, paper_a)},
+                    {"paper": "B", "quote": _quote_in(hits_b[0].chunk, paper_b)},
                 ],
             }
         ]

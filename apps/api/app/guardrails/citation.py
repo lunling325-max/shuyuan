@@ -6,7 +6,7 @@
 校验通过的同时就拿到了 (页码, bbox)，前端据此高亮原文。
 
 三级判定：
-- supported   : 至少一条引用逐字命中
+- supported   : 至少一条引用逐字命中，且所有命中的引用都逐字命中（未命中的引用被忽略并在 reason 中计数）
 - weak        : 只有模糊命中（≥阈值），原文可用但需标注不确定性
 - unsupported : 一条都对不上 —— 判定为幻觉，整条丢弃
 """
@@ -46,14 +46,56 @@ class VerifiedClaim:
         return self.status == "supported"
 
 
+def _evidence_rects(evidence) -> dict[str, list[tuple[int, tuple[float, float, float, float]]]]:
+    """把本轮证据块摊成「每篇论文一批 (页, 框)」。
+
+    允许传 `Hit` 或 `Chunk`：前者是检索返回的命中，后者是更底层的切块，
+    两种在各个调用点都能拿到，不必让调用方先统一形状。
+    """
+    out: dict[str, list[tuple[int, tuple[float, float, float, float]]]] = {}
+    for doc, items in (evidence or {}).items():
+        rects: list[tuple[int, tuple[float, float, float, float]]] = []
+        for item in items:
+            chunk = getattr(item, "chunk", item)
+            rects.extend(getattr(chunk, "rects", ()) or ())
+        out[doc] = rects
+    return out
+
+
+def _anchor_in_rects(anchor: Anchor, rects) -> bool:
+    """锚点落点是否在本轮证据覆盖的框里。
+
+    用锚点中心点判归属：引用的矩形可能横跨两块的边界，用面积重叠会因为
+    「压线一点点」被算成命中；中心点归属只有一种解释，且与界面上高亮的位置一致。
+    容差 1pt：PDF 坐标换算有浮点误差，贴着边的情形不该被判成越界。
+    """
+    cx = (anchor.rect[0] + anchor.rect[2]) / 2
+    cy = (anchor.rect[1] + anchor.rect[3]) / 2
+    for page, box in rects:
+        if page != anchor.page:
+            continue
+        x0, y0, x1, y1 = box
+        if x0 - 1 <= cx <= x1 + 1 and y0 - 1 <= cy <= y1 + 1:
+            return True
+    return False
+
+
 def verify_claims(
     claims: list[Claim],
     indexes: dict[str, TextIndex],
     *,
     min_similarity: float = 0.90,
+    evidence=None,
 ) -> list[VerifiedClaim]:
-    """逐条校验结论。不改写、不补全，只做判定。"""
+    """逐条校验结论。不改写、不补全，只做判定。
+
+    `evidence` 是本轮召回的证据（`{paper_id: [Hit|Chunk, ...]}`）。传了它，
+    「逐字命中」还要求引用的落点落在这些证据块的框内 —— 否则模型可以抄论文里
+    任何位置的真实句子来支撑一条本轮根本没召回的结论，文字真实但不是证据。
+    不传则保持旧行为（只做全文命中判定），供不按块召回的调用方使用。
+    """
     results: list[VerifiedClaim] = []
+    allowed = _evidence_rects(evidence) if evidence is not None else None
 
     for claim in claims:
         if not claim.quotes:
@@ -64,6 +106,7 @@ def verify_claims(
 
         anchors: list[Anchor] = []
         missing_docs: list[str] = []
+        outside = 0
 
         for quote in claim.quotes:
             index = indexes.get(quote.doc)
@@ -71,6 +114,11 @@ def verify_claims(
                 missing_docs.append(quote.doc)
                 continue
             anchor = index.find(quote.text, min_similarity=min_similarity)
+            if anchor is not None and allowed is not None:
+                # 引文确实在这一篇里，但要问它在不在**这一轮给模型的证据**里。
+                if not _anchor_in_rects(anchor, allowed.get(quote.doc, [])):
+                    outside += 1
+                    continue
             if anchor is not None:
                 # 记下这句话出自哪个文档。单篇问答里它恒等于本篇 id，
                 # 跨文献对比里才是关键信息：同一条结论的两条引用可能来自不同论文，
@@ -81,7 +129,10 @@ def verify_claims(
                 anchors.append(replace(anchor, doc=quote.doc))
 
         if not anchors:
-            reason = "所有引用均未在原文中命中"
+            if outside:
+                reason = f"引用未落在本轮证据块内（{outside} 条引用均不在召回范围）"
+            else:
+                reason = "所有引用均未在原文中命中"
             if missing_docs:
                 reason += f"（未知文档: {', '.join(missing_docs)}）"
             results.append(VerifiedClaim(claim=claim, status="unsupported", reason=reason))
@@ -89,17 +140,20 @@ def verify_claims(
             reason = "逐字命中"
             if any(a.truncated for a in anchors):
                 reason += "（引用尾部被截断，已按最长可验证前缀对齐）"
+            if outside:
+                reason += f"；另有 {outside} 条引用不在本轮证据块内，已忽略"
             results.append(
                 VerifiedClaim(claim=claim, status="supported", anchors=anchors, reason=reason)
             )
         else:
             worst = _format_similarity(min(a.similarity for a in anchors))
+            note = f"；另有 {outside} 条引用不在本轮证据块内，已忽略" if outside else ""
             results.append(
                 VerifiedClaim(
                     claim=claim,
                     status="weak",
                     anchors=anchors,
-                    reason=f"仅模糊命中（最低相似度 {worst}），原文需人工确认",
+                    reason=f"仅模糊命中（最低相似度 {worst}），原文需人工确认{note}",
                 )
             )
 

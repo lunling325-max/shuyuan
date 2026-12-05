@@ -35,8 +35,8 @@ services:
       # 启动时会 PermissionError: '/app/data/papers'（E-020 真踩过）。
       # 起服务前先：mkdir -p data/papers && chown -R 10001:10001 data
       - ./data:/app/data
-      # 可选：启用向量检索（--dense / --hybrid）时再挂本地 ONNX 模型；
-      # 不挂也能跑，默认检索路径是纯词法 BM25。
+      # 可选：启用向量检索时挂本地 ONNX 模型，同时设 RETRIEVAL_DENSE=1。
+      # 只挂模型不会启用 —— 默认检索路径是纯词法 BM25，这个默认值是有实测依据的（E-004）。
       # - ./models:/app/models:ro
 
     restart: unless-stopped
