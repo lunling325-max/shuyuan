@@ -447,6 +447,8 @@ mark{
 /* 摘要条：默认两行，点「展开」看全文 —— 长摘要不该把正文挤下去 */
 /* 公式的 LaTeX 行：等宽小字，识别出来后再换成可复制的代码块 */
 .latexrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:6px}
+.latexrow .math{flex:none;padding:2px 8px;background:var(--bg-2,#f7f8fa);border-radius:6px;
+  max-width:100%;overflow-x:auto;overflow-y:hidden}
 .latexrow code.latex{flex:1;min-width:0;font-size:var(--fs-xs);line-height:1.5;
   word-break:break-all;background:var(--bg-2);padding:4px 6px;border-radius:4px}
 
@@ -778,6 +780,10 @@ svg{width:100%;height:auto;display:block}
   #view-library .table-wrap td:last-child{width:76px}
 }
 </style>
+<!-- 公式排版：KaTeX 落到本地 vendor 目录，断网现场也能用；版本 0.19.1，MIT。
+     引入前过了四道检查：npm 官方来源、sha512 与官方 integrity 一致、Defender 无威胁、gzip 文件类型。 -->
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<script src="/vendor/katex/katex.min.js" defer></script>
 </head>
 <body>
 
@@ -3081,6 +3087,18 @@ svg{width:100%;height:auto;display:block}
 
   /** 公式的 LaTeX：模型按需识别（单条约一秒），结果落盘缓存。
       没装模型时这里只出现一句说明，不留一个点了没反应的按钮。 */
+  /** 把 LaTeX 排成公式。KaTeX 没加载好、或这段 LaTeX 编不过，就显示原文。 */
+  function renderMath(tex) {
+    const box = el('span', { class: 'math' });
+    if (!window.katex || !tex) { box.append(el('code', { class: 'latex' }, tex || '')); return box; }
+    try {
+      katex.render(tex, box, { throwOnError: true, displayMode: false, strict: false });
+    } catch {
+      box.replaceChildren(el('code', { class: 'latex' }, tex));
+    }
+    return box;
+  }
+
   function latexRow(f) {
     const box = el('div', { class: 'latexrow' });
     const btn = el('button', { class: 'btn', type: 'button',
@@ -3092,6 +3110,7 @@ svg{width:100%;height:auto;display:block}
             const data = await api(`/papers/${state.paper.id}/formulas/${f.index}/latex`,
               { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
             box.replaceChildren(
+              renderMath(data.latex),
               el('code', { class: 'latex' }, data.latex),
               el('button', { class: 'btn', type: 'button',
                 on: { click: () => { navigator.clipboard?.writeText(data.latex);

@@ -67,6 +67,56 @@ def chat(
         raise LLMError(f"响应结构异常: {json.dumps(data, ensure_ascii=False)[:300]}") from exc
 
 
+def chat_tools(
+    user: str,
+    *,
+    tools: list[dict[str, Any]],
+    system: str | None = None,
+    temperature: float = 0.0,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """原生工具调用（OpenAI 兼容的 `tools` 参数），返回模型这一轮的原始消息。
+
+    与 `chat()` 的区别只有一点：工具不是写在提示词里让模型"照着 JSON 格式输出"，
+    而是作为结构化 schema 随请求发出去，由模型返回 `tool_calls`。
+    好处是参数由服务端 schema 约束、解析失败率低；代价是部分模型/网关不支持，
+    所以调用方必须准备好回退到纯提示词协议（见 `agent/planner.py`）。
+    """
+    messages: list[dict[str, Any]] = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": user})
+
+    payload: dict[str, Any] = {
+        "model": model or os.environ.get("LLM_MODEL", "deepseek-chat"),
+        "messages": messages,
+        "temperature": temperature,
+        "stream": False,
+        "tools": tools,
+        "tool_choice": "auto",
+    }
+    data = _post(payload)
+    try:
+        return data["choices"][0]["message"]
+    except (KeyError, IndexError) as exc:
+        raise LLMError(f"响应结构异常: {json.dumps(data, ensure_ascii=False)[:300]}") from exc
+
+
+def tool_schemas(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """把工具注册表的描述转成 `tools` 参数要求的形状。"""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": entry["name"],
+                "description": entry.get("description", ""),
+                "parameters": entry.get("parameters") or {"type": "object", "properties": {}},
+            },
+        }
+        for entry in entries
+    ]
+
+
 _DECODER = json.JSONDecoder()
 
 

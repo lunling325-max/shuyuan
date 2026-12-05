@@ -194,7 +194,7 @@ def test_bad_env_falls_back_instead_of_crashing():
     """环境变量写错了不该让服务起不来 —— 按默认值走。"""
     limiter = limiter_from_env({"RATE_LIMIT_PER_MINUTE": "abc", "RATE_LIMIT_BURST": "x"})
     assert limiter is not None
-    assert limiter.capacity == 10.0
+    assert limiter.capacity == 20.0
     assert limiter.refill == pytest.approx(1.0)
 
 

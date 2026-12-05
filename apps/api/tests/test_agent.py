@@ -546,3 +546,38 @@ def test_empty_library_returns_400(client, monkeypatch, tmp_path):
     assert plan.status_code == 400
     assert run.status_code == 400
     assert "上传" in run.json()["detail"]
+
+
+# ------------------------------------------------------------ 并行子任务
+
+
+def test_parallel_group_steps_run_and_are_traced(client, monkeypatch):
+    """同组的两步都要执行、都要留痕，且结果顺序与计划一致。
+
+    这条走完整的 HTTP 链路（规划 → 批量执行 → 决策 → 收尾），
+    覆盖 `_take_batch` / `_run_batch` 在执行器里的接线，
+    而不只是辅助函数的单元测试。
+    """
+    _inject_llm(
+        monkeypatch,
+        ScriptedLLM(
+            [
+                {
+                    "steps": [
+                        {"tool": "list_papers", "args": {}, "why": "先看库里有什么", "parallel_group": 1},
+                        {"tool": "list_papers", "args": {}, "why": "同一个查询，并发再取一次", "parallel_group": 1},
+                    ]
+                },
+                {"action": "finish", "answer": "库里有两篇论文。", "evidence": []},
+            ]
+        ),
+    )
+
+    r = client.post("/api/agent/run", json={"task": "库里有哪些论文？"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+
+    tools = [entry["tool"] for entry in body["trace"]]
+    assert tools[:2] == ["list_papers", "list_papers"], "同组两步都要出现在轨迹里"
+    assert all(entry["ok"] for entry in body["trace"][:2])
+    assert [entry["step"] for entry in body["trace"][:2]] == [1, 2], "轨迹按执行顺序连续编号"

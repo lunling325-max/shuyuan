@@ -81,6 +81,26 @@ def _section_index(retriever):
     return index
 
 
+def _maybe_rerank(
+    hits: list[Hit],
+    queries: list[str],
+    *,
+    rerank: str | None,
+    alpha: float,
+    terms: int,
+    retriever,
+) -> list[Hit]:
+    """可选重排；`rerank is None` 时原样返回，默认路径不产生任何额外计算。"""
+    if rerank is None or not hits:
+        return hits
+    from app.retrieval.rerank import rerank_hits
+
+    idf = getattr(retriever, "_idf", None) if retriever is not None else None
+    return rerank_hits(
+        hits, queries, signal=rerank, alpha=alpha, terms=terms, idf=idf
+    )
+
+
 def retrieve(
     question: str,
     *,
@@ -91,6 +111,9 @@ def retrieve(
     expand: bool = True,
     queries: list[str] | None = None,
     trace: dict | None = None,
+    rerank: str | None = None,
+    rerank_alpha: float = 1.0,
+    rerank_terms: int = 1,
 ) -> list[Hit]:
     """多路召回 + RRF。词法通道与向量通道并行，各查每一条检索式。
 
@@ -99,6 +122,10 @@ def retrieve(
 
     `queries` 允许调用方传入已经算好的检索式：CLI 要打印它们，
     不能让"屏幕上展示的那一套"和"真正检索用的那一套"是两次独立采样。
+
+    `rerank` 是可选重排开关（默认 `None`，不改动现有行为）。取值见
+    `app.retrieval.rerank.SIGNALS`；`rerank_alpha` 是信号相对名次分的权重，
+    `rerank_terms` 指定用前几条检索式的词做重排。
     """
     if queries is None:
         queries = expand_query(question, llm_call=llm_call) if expand else [question]
@@ -129,7 +156,10 @@ def retrieve(
                     if trace is not None:
                         trace.update({"narrowed": True, "candidates": len(candidates),
                                       "corpus": corpus})
-                    return fused_narrow
+                    return _maybe_rerank(
+                        fused_narrow, queries, rerank=rerank,
+                        alpha=rerank_alpha, terms=rerank_terms, retriever=retriever,
+                    )
 
     searchers = [s for s in (retriever, dense) if s is not None]
     rankings: list[list[Hit]] = []
@@ -143,4 +173,8 @@ def retrieve(
     # 等权融合。给首条检索式加权（[1.0, 0.6, 0.6]）在固定检索式的对照实验里
     # 没有带来任何提升（两者都是 66.7%），所以保持最简单的等权。
     # 细节见 docs/EXPERIMENTS.md E-003。
-    return reciprocal_rank_fusion(rankings, limit=k)
+    fused = reciprocal_rank_fusion(rankings, limit=k)
+    return _maybe_rerank(
+        fused, queries, rerank=rerank,
+        alpha=rerank_alpha, terms=rerank_terms, retriever=retriever,
+    )

@@ -8,7 +8,12 @@
 进程内的字典就是全局的。将来起多 worker，这里的桶会各算各的 —— 换成 Redis 才
 是正解，这一点写在这里，免得下一个人以为它天然支持横向扩容。
 
-**默认值的取舍**：每分钟 60 次、突发 10 次。一次问答约 3k token、三分钱上下，
+**默认值的取舍**：每分钟 60 次、突发 20 次。
+
+突发值上调过一次（10 → 20），依据是实测：本地 20 并发请求命中率只有一半，
+被拒的 10 个全是 429；而正常演示会连着触发多个 POST —— 一次批量上传就要 6 个令牌
+（`COST_BATCH`），上传完立刻提问又要 1 个。20 次突发仍然只够"一个演示者手快"， 
+挡不住持续刷：每分钟 60 次的持续速率没有放宽。一次问答约 3k token、三分钱上下，
 所以封顶是"每小时十几块钱"——谈不让滥用者把密钥刷爆，同时正常演示（连点十几下、
 隔几秒点一次）碰不到。阈值定得比这更严，第一个被挡住的就是演示者自己。
 
@@ -188,7 +193,7 @@ def limiter_from_env(env) -> PerClientLimiter | None:
     if per_minute <= 0:
         return None
     try:
-        burst = float(env.get("RATE_LIMIT_BURST", "10"))
+        burst = float(env.get("RATE_LIMIT_BURST", "20"))
     except ValueError:
-        burst = 10.0
+        burst = 20.0
     return PerClientLimiter(capacity=max(burst, 1.0), per_minute=per_minute)

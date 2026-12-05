@@ -27,7 +27,9 @@
 from __future__ import annotations
 
 import json
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -44,6 +46,46 @@ from app.agent.registry import (
 
 MAX_PLAN_STEPS = 8
 MAX_RUN_STEPS = 12
+# 并行组最多同时跑几步。工具里有联网请求与解析，开太多既吃带宽也难排查。
+MAX_PARALLEL_STEPS = 4
+
+# 原生工具调用开关。默认关闭：提示词协议已经稳定跑通并有一整套测试，
+# 换默认路径需要的回归验证成本大于收益。开启后若模型网关不支持 tools 参数，
+# 会自动回退到提示词协议。
+NATIVE_TOOLS_ENV = "AGENT_NATIVE_TOOLS"
+
+# 原生调用时把"收尾"也做成一个工具：模型的两种动作（继续调用 / 结束）
+# 就都走同一套 tool_calls，不必再让它额外输出一段 JSON。
+FINISH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "finish",
+        "description": "结束任务，给出中文结论与可引用的证据指针。信息足够时调用它。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "answer": {"type": "string", "description": "中文结论，不要粘贴原文引用"},
+                "evidence": {
+                    "type": "array",
+                    "description": "本轮观测里真实出现过的证据指针",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "paper_id": {"type": "string"},
+                            "chunk_index": {"type": "integer"},
+                        },
+                        "required": ["paper_id", "chunk_index"],
+                    },
+                },
+            },
+            "required": ["answer"],
+        },
+    },
+}
+
+
+def native_tools_enabled() -> bool:
+    return os.environ.get(NATIVE_TOOLS_ENV, "").strip().lower() in {"1", "true", "on"}
 MAX_PREVIEW_CHARS = 280
 MAX_ANSWER_CHARS = 4000
 MAX_TASK_CHARS = 2000
@@ -58,9 +100,12 @@ PLAN_SYSTEM_PROMPT = """你是科研助手 Agent 的规划器。只输出 JSON�
 4. 不要编造 paper_id。初始计划可以先用 search_library / list_papers 发现文献，
    再决定是否 answer_question / get_paper / compare_versions。
 5. 只读检索：search_arxiv 不会下载或入库，别把它当作获取全文的手段。
+6. 若干步骤之间没有数据依赖时（例如分别查两篇论文的元信息、同时检索两个关键词），
+   给它们相同的 parallel_group 编号，服务端会并发执行；有依赖的步骤不要放进同一组。
 
 输出格式：
-{"steps": [{"id": 1, "tool": "search_library", "args": {"query": "attention", "k": 5}, "why": "先定位相关证据块"}]}"""
+{"steps": [{"id": 1, "tool": "search_library", "args": {"query": "attention", "k": 5}, "why": "先定位相关证据块"}]}
+可选的并行组写法：{"id": 2, "tool": "get_paper", "args": {"paper_id": "x"}, "why": "…", "parallel_group": 1}"""
 
 DECIDE_SYSTEM_PROMPT = """你是科研助手 Agent 的执行器。你刚执行完一个工具步骤，现在决定下一步。
 
@@ -84,6 +129,9 @@ class PlanStep:
     tool: str
     args: dict[str, Any]
     why: str = ""
+    # 同组步骤可以并发执行：它们之间没有数据依赖（例如「分别取两篇论文的元信息」）。
+    # None 表示按顺序执行；有组号的步骤会与相邻同组步骤一起并发跑，再统一决策。
+    parallel_group: int | None = None
 
 
 @dataclass(slots=True)
@@ -285,6 +333,9 @@ def _parse_plan(
             continue
 
         assert spec is not None and parsed is not None
+        group = item.get("parallel_group")
+        # 只接受正整数；其它写法当作"不并行"，不因为一个可选字段丢掉整步
+        group = group if isinstance(group, int) and not isinstance(group, bool) and group > 0 else None
         # id 用"通过校验后的顺序"重新编号：模型给的 id 可能重复或跳号，
         # 前端按 id 渲染执行顺序时会错位。
         steps.append(
@@ -293,12 +344,62 @@ def _parse_plan(
                 tool=spec.name,
                 args=parsed.model_dump(),
                 why=why,
+                parallel_group=group,
             )
         )
+
+    # 只有一步的"组"没有意义，清掉标记，免得执行器为它开线程池
+    counts: dict[int, int] = {}
+    for step in steps:
+        if step.parallel_group is not None:
+            counts[step.parallel_group] = counts.get(step.parallel_group, 0) + 1
+    for step in steps:
+        if step.parallel_group is not None and counts[step.parallel_group] < 2:
+            step.parallel_group = None
+
+    _autogroup_readonly_runs(steps, tools)
 
     if not steps:
         notes.append("没有通过校验的可执行步骤。")
     return Plan(task=task, steps=steps, notes=notes, dropped=dropped)
+
+
+def _autogroup_readonly_runs(steps: list[PlanStep], tools: ToolRegistry) -> None:
+    """把「相邻、同名、参数不同、且只读」的步骤自动归为一个并行组。
+
+    为什么不让模型自己标：实测 DeepSeek 在这类任务上几乎不用 `parallel_group`
+    （提示词里写了也不标），能力就永远不触发。而这件事实在可以确定性判断 ——
+    同一批只读工具、参数各不相同，彼此之间不可能有数据依赖。
+
+    三条保守约束：
+    1. 只处理**只读**工具（`read_only`），写操作一律串行；
+    2. 只并**相邻**的步骤，中间夹了别的工具就断开；
+    3. 参数必须不同 —— 参数一样的重复调用并起来只是白跑两遍。
+    已经被模型显式标了组的步骤不参与自动分组。
+    """
+    group_id = -1
+    i = 0
+    while i < len(steps):
+        first = steps[i]
+        spec = tools.get(first.tool)
+        if first.parallel_group is not None or spec is None or not spec.read_only:
+            i += 1
+            continue
+        run = [first]
+        j = i + 1
+        while (
+            j < len(steps)
+            and steps[j].parallel_group is None
+            and steps[j].tool == first.tool
+            and steps[j].args != first.args
+        ):
+            run.append(steps[j])
+            j += 1
+        if len(run) >= 2:
+            for step in run:
+                step.parallel_group = group_id
+            group_id -= 1
+        i = j
 
 
 # ---------------------------------------------------------------- 执行决策
@@ -340,6 +441,58 @@ def _decision_user(
     return "\n".join(lines)
 
 
+def _ask_decision_native(
+    task: str, trace: list[TraceEntry], tools: ToolRegistry, remaining: int
+) -> tuple[object | None, str]:
+    """用原生 tools 参数要一次决策，结果转成与提示词协议相同的形状。
+
+    转成同一个 dict 之后复用 `_parse_decision` —— 两条路共用一套校验，
+    不会出现"原生路径的参数不校验"这种两套逻辑。
+    """
+    from app.llm.client import chat_tools, tool_schemas
+
+    catalog = tool_schemas(tools.describe())
+    try:
+        message = chat_tools(
+            _decision_user(task, trace, tools, remaining),
+            tools=catalog + [FINISH_TOOL],
+            system=DECIDE_SYSTEM_PROMPT,
+            temperature=0.0,
+        )
+    except Exception as exc:  # noqa: BLE001 —— 网关不支持 tools 时走回退
+        return None, _one_line(exc)
+
+    calls = message.get("tool_calls") or []
+    if not calls:
+        # 模型没走 tool_calls，直接把我们的协议当文本吐了出来 —— 实测会发生。
+        # 先按协议解析；解析不出再当作纯文本结论，不要整段 JSON 塞进答案。
+        content = message.get("content")
+        if isinstance(content, str) and content.strip():
+            from app.llm.client import first_json_object
+
+            parsed = first_json_object(content)
+            if isinstance(parsed, dict) and str(parsed.get("action") or "").lower() in {"call", "finish"}:
+                return parsed, ""
+            return {"action": "finish", "answer": content.strip(), "evidence": []}, ""
+        return None, "模型既没调用工具也没给出文本"
+
+    fn = (calls[0] or {}).get("function") or {}
+    name = fn.get("name")
+    raw_args = fn.get("arguments") or "{}"
+    try:
+        args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+    except (ValueError, TypeError):
+        args = {}
+
+    if name == "finish":
+        return {
+            "action": "finish",
+            "answer": str(args.get("answer") or ""),
+            "evidence": args.get("evidence") if isinstance(args.get("evidence"), list) else [],
+        }, ""
+    return {"action": "call", "tool": name, "args": args, "why": ""}, ""
+
+
 def _ask_decision(
     task: str,
     trace: list[TraceEntry],
@@ -347,15 +500,26 @@ def _ask_decision(
     call: Callable[..., dict],
     remaining: int,
 ) -> tuple[object | None, str]:
+    # 原生命令行开关打开时先走 tools 协议；失败就退回提示词协议，
+    # 不让"网关不支持"变成整个 Agent 不可用。
+    if native_tools_enabled():
+        raw, error = _ask_decision_native(task, trace, tools, remaining)
+        if error == "":
+            return raw, ""
+        fallback_note = error
+    else:
+        fallback_note = ""
+
     try:
         raw = call(
             _decision_user(task, trace, tools, remaining),
             system=DECIDE_SYSTEM_PROMPT,
             temperature=0.0,
         )
-        return raw, ""
+        return raw, ""            # 回退成功：当作正常决策，不报错
     except Exception as exc:  # noqa: BLE001
-        return None, _one_line(exc)
+        message = _one_line(exc)
+        return None, (f"{fallback_note}；回退也失败：{message}" if fallback_note else message)
 
 
 def _parse_decision(raw: object, tools: ToolRegistry) -> _Decision:
@@ -461,6 +625,44 @@ def _local_answer(trace: list[TraceEntry]) -> str:
 # ---------------------------------------------------------------- 运行
 
 
+def _take_batch(queue: list[PlanStep], budget: int) -> list[PlanStep]:
+    """从队首取一批可以并发执行的步骤。
+
+    只有队首步骤带 `parallel_group` 时才成批取，且只取**同组相邻**的步骤：
+    组号一变就停，保证"有依赖的步骤不会被提前执行"。
+    预算不够就取一部分，剩下的下一轮再跑 —— 宁可少并发，也不突破步数上限。
+    """
+    first = queue[0]
+    if first.parallel_group is None:
+        return [queue.pop(0)]
+    group = first.parallel_group
+    batch: list[PlanStep] = []
+    room = min(budget, MAX_PARALLEL_STEPS)
+    while queue and len(batch) < room and queue[0].parallel_group == group:
+        batch.append(queue.pop(0))
+    return batch
+
+
+def _run_batch(
+    batch: list[PlanStep], tools: ToolRegistry, context: Any
+) -> list[tuple[PlanStep, ToolOutcome, int]]:
+    """执行一批步骤，返回 (步骤, 结果, 耗时毫秒)。
+
+    单步时直接调，不建线程池 —— 绝大多数计划没有并行组，
+    为一步开池子只是白付调度开销。
+    """
+
+    def run(step: PlanStep) -> tuple[PlanStep, ToolOutcome, int]:
+        started = time.perf_counter()
+        outcome = tools.execute(step.tool, step.args, context)
+        return step, outcome, max(0, int((time.perf_counter() - started) * 1000))
+
+    if len(batch) == 1:
+        return [run(batch[0])]
+    with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_STEPS, len(batch))) as pool:
+        return list(pool.map(run, batch))
+
+
 def run_task(
     task: str,
     papers: list,
@@ -506,28 +708,28 @@ def run_task(
     finish_evidence: list[Any] | None = None
 
     while queue and executed < limit:
-        step = queue.pop(0)
-        started = time.perf_counter()
-        outcome: ToolOutcome = tools.execute(step.tool, step.args, context)
-        took_ms = max(0, int((time.perf_counter() - started) * 1000))
-        executed += 1
-
-        trace.append(
-            TraceEntry(
-                step=executed,
-                tool=step.tool,
-                args=step.args,
-                why=step.why,
-                ok=outcome.ok,
-                took_ms=took_ms,
-                observation_preview=truncate(
-                    outcome.summary, MAX_PREVIEW_CHARS
-                ),
-                dropped_reason=outcome.dropped_reason or None,
+        # 同一 parallel_group 的相邻步骤彼此无数据依赖，并发执行；
+        # 其余情况逐条执行，行为与加并行之前完全一致。
+        batch = _take_batch(queue, limit - executed)
+        results = _run_batch(batch, tools, context)
+        for step, outcome, took_ms in results:
+            executed += 1
+            trace.append(
+                TraceEntry(
+                    step=executed,
+                    tool=step.tool,
+                    args=step.args,
+                    why=step.why,
+                    ok=outcome.ok,
+                    took_ms=took_ms,
+                    observation_preview=truncate(
+                        outcome.summary, MAX_PREVIEW_CHARS
+                    ),
+                    dropped_reason=outcome.dropped_reason or None,
+                )
             )
-        )
-        for evidence in outcome.evidence:
-            observed.setdefault(evidence.key, evidence)
+            for evidence in outcome.evidence:
+                observed.setdefault(evidence.key, evidence)
 
         # 计划本身就是降级来的，说明模型不可用，别再对每一步都打一次必然失败的请求
         if not llm_available:

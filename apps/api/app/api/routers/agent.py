@@ -44,6 +44,9 @@ class AgentPlanStepOut(BaseModel):
     tool: str
     args: dict
     why: str = Field(description="模型给出的、为什么要这一步")
+    parallel_group: int | None = Field(
+        default=None,
+        description="同组步骤并发执行；None 表示按顺序。模型不标时由服务端按只读规则自动补齐")
 
 
 class AgentPlanOut(BaseModel):
@@ -88,7 +91,8 @@ def _plan_out(plan: Plan) -> AgentPlanOut:
     return AgentPlanOut(
         task=plan.task,
         steps=[
-            AgentPlanStepOut(id=s.id, tool=s.tool, args=s.args, why=s.why)
+            AgentPlanStepOut(id=s.id, tool=s.tool, args=s.args, why=s.why,
+                             parallel_group=s.parallel_group)
             for s in plan.steps
         ],
         degraded=plan.degraded,
