@@ -581,3 +581,17 @@ def test_parallel_group_steps_run_and_are_traced(client, monkeypatch):
     assert tools[:2] == ["list_papers", "list_papers"], "同组两步都要出现在轨迹里"
     assert all(entry["ok"] for entry in body["trace"][:2])
     assert [entry["step"] for entry in body["trace"][:2]] == [1, 2], "轨迹按执行顺序连续编号"
+
+
+def test_malformed_plan_is_marked_degraded(client, monkeypatch):
+    """模型输出不是 JSON 时，计划为空且必须标 degraded。
+
+    否则界面上只显示"计划为空"，读起来像"模型判断不需要做事"，
+    与真实情况（模型没按格式输出）差得很远。
+    """
+    _inject_llm(monkeypatch, ScriptedLLM(["这不是 JSON"]))
+    r = client.post("/api/agent/plan", json={"task": "库里有哪些论文？"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["steps"] == []
+    assert body["degraded"] is True

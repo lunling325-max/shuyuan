@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import difflib
 from dataclasses import dataclass, field, replace
 
 from app.parsing.text_index import Anchor, TextIndex
@@ -44,6 +45,21 @@ class VerifiedClaim:
     @property
     def ok(self) -> bool:
         return self.status == "supported"
+
+
+# 词元级命中还不够：模型常把 "R^d" 写成 "Rd"、把连字符去掉、把数学符号换成普通字母。
+# 这些差异在词元流里会消失，于是"逐字命中"名不副实 —— 实测有一条引文词元全中，
+# 字符层面只重合 102/114。真按原文引用，字符相似度应当在 0.95 以上。
+CHAR_EXACT_RATIO = 0.95
+
+
+def _char_ratio(quote: str, source: str) -> float:
+    """两段文本的字符相似度（空白折叠后比较）。"""
+    left = " ".join((quote or "").split())
+    right = " ".join((source or "").split())
+    if not left or not right:
+        return 0.0
+    return difflib.SequenceMatcher(None, left, right).ratio()
 
 
 def _evidence_rects(evidence) -> dict[str, list[tuple[int, tuple[float, float, float, float]]]]:
@@ -117,6 +133,16 @@ def verify_claims(
             if anchor is not None and allowed is not None:
                 # 引文确实在这一篇里，但要问它在不在**这一轮给模型的证据**里。
                 if not _anchor_in_rects(anchor, allowed.get(quote.doc, [])):
+                    outside += 1
+                    continue
+            if anchor is not None and anchor.exact and not anchor.truncated:
+                # 词元级已命中，再做一次字符级复核；差太多就按"模糊命中"处理，
+                # 让界面标注"原文需人工确认"，而不是打上"逐字"的标签。
+                ratio = _char_ratio(quote.text, anchor.source_text)
+                if ratio < CHAR_EXACT_RATIO:
+                    # 与"逐字"这个宣称保持一致：字符层面不合的引文不采信。
+                    # 它既不算命中，也不给出锚点 —— 否则界面上会显示一个
+                    # 位置对得上、文字对不上的高亮框，比不给更误导。
                     outside += 1
                     continue
             if anchor is not None:

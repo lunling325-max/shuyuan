@@ -5,91 +5,123 @@
       "paper": "1706.03762",
       "question": "Transformer 的 base 模型编码器和解码器各有几层？",
       "expect": "answer",
-      "must_contain": ["6|六"]
+      "must_contain": [
+        "6|六"
+      ]
     },
     {
       "paper": "1706.03762",
       "question": "这篇论文用了几个注意力头？",
       "expect": "answer",
-      "must_contain": ["8|八"]
+      "must_contain": [
+        "8|八"
+      ]
     },
     {
       "paper": "1706.03762",
       "question": "base 模型训练了多长时间？用了几块 GPU？",
       "expect": "answer",
-      "must_contain": ["12|十二", "8|八"]
+      "must_contain": [
+        "12|十二",
+        "8|八"
+      ]
     },
     {
       "paper": "1706.03762",
       "question": "机器翻译实验用了哪个数据集？",
       "expect": "answer",
-      "must_contain": ["WMT"]
+      "must_contain": [
+        "WMT"
+      ]
     },
     {
       "paper": "1706.03762",
       "question": "How many attention heads does the base model use?",
       "expect": "answer",
-      "must_contain": ["8|eight"]
+      "must_contain": [
+        "8|eight"
+      ]
     },
     {
       "paper": "1810.04805",
       "question": "BERT-Large 有多少参数？",
       "expect": "answer",
-      "must_contain": ["340"]
+      "must_contain": [
+        "340"
+      ]
     },
     {
       "paper": "1810.04805",
       "question": "BERT 的预训练用了哪两个任务？",
       "expect": "answer",
-      "must_contain": ["masked|掩码"]
+      "must_contain": [
+        "masked|掩码"
+      ]
     },
     {
       "paper": "1810.04805",
       "question": "BERT-Base 有多少层、隐藏维度是多少？",
       "expect": "answer",
-      "must_contain": ["12|十二", "768"]
+      "must_contain": [
+        "12|十二",
+        "768"
+      ]
     },
     {
       "paper": "2005.14165",
       "question": "GPT-3 有多少参数？",
       "expect": "answer",
-      "must_contain": ["175"]
+      "must_contain": [
+        "175"
+      ]
     },
     {
       "paper": "2005.14165",
       "question": "GPT-3 训练用了多少 token？",
       "expect": "answer",
-      "must_contain": ["300"]
+      "must_contain": [
+        "300"
+      ]
     },
     {
       "paper": "2005.14165",
       "question": "GPT-3 有多少层？",
       "expect": "answer",
-      "must_contain": ["96|九十六"]
+      "must_contain": [
+        "96|九十六"
+      ]
     },
     {
       "paper": "2310.03294",
       "question": "这篇论文要解决什么问题？",
       "expect": "answer",
-      "must_contain": ["long-context|long context|长上下文|长序列|上下文"]
+      "must_contain": [
+        "long-context|long context|长上下文|长序列|上下文"
+      ]
     },
     {
       "paper": "2310.03294",
       "question": "它用什么手段降低训练时的显存占用？",
       "expect": "answer",
-      "must_contain": ["attention|注意力"]
+      "must_contain": [
+        "attention|注意力"
+      ]
     },
     {
       "paper": "2508.18224",
       "question": "这篇论文提出了什么方法？",
       "expect": "answer",
-      "must_contain": ["sparse attention|稀疏注意力"]
+      "must_contain": [
+        "sparse attention|稀疏注意力"
+      ]
     },
     {
       "paper": "2508.18224",
       "question": "这个 kernel 相比原有实现快在哪里？",
       "expect": "answer",
-      "must_contain": ["加速|speedup"]
+      "must_contain": [
+        "加速|speedup"
+      ]
     },
     {
       "paper": "1706.03762",
@@ -142,6 +174,118 @@
     {
       "paper": "2508.18224",
       "question": "这个 kernel 在 NVIDIA B200 上的实测带宽是多少？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "1512.03385",
+      "question": "这篇论文提出的残差学习是为了解决什么问题？",
+      "expect": "answer",
+      "must_contain": [
+        "退化|degradation|梯度"
+      ]
+    },
+    {
+      "paper": "1910.10683",
+      "question": "T5 把各种自然语言处理任务统一成什么形式？",
+      "expect": "answer",
+      "must_contain": [
+        "文本到文本|text-to-text|text to text"
+      ]
+    },
+    {
+      "paper": "2004.05150",
+      "question": "Longformer 的注意力计算复杂度随序列长度如何变化？",
+      "expect": "answer",
+      "must_contain": [
+        "线性|linear"
+      ]
+    },
+    {
+      "paper": "2007.14062",
+      "question": "BigBird 用了哪几类稀疏注意力组件？",
+      "expect": "answer",
+      "must_contain": [
+        "全局|global"
+      ]
+    },
+    {
+      "paper": "2104.09864",
+      "question": "RoFormer 用什么方式编码位置信息？",
+      "expect": "answer",
+      "must_contain": [
+        "旋转|rotary|RoPE"
+      ]
+    },
+    {
+      "paper": "2205.14135",
+      "question": "FlashAttention 主要节省的是什么资源？",
+      "expect": "answer",
+      "must_contain": [
+        "内存|显存|memory"
+      ]
+    },
+    {
+      "paper": "2302.13971",
+      "question": "LLaMA 发布了哪几个参数规模的模型？",
+      "expect": "answer",
+      "must_contain": [
+        "7B"
+      ]
+    },
+    {
+      "paper": "2309.06180",
+      "question": "vLLM 提出的内存管理技术叫什么？",
+      "expect": "answer",
+      "must_contain": [
+        "PagedAttention"
+      ]
+    },
+    {
+      "paper": "1910.10683",
+      "question": "T5 在中文古诗生成任务上的 BLEU 分数是多少？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2004.05150",
+      "question": "Longformer 在某医院电子病历数据集上的准确率是多少？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2104.09864",
+      "question": "RoFormer 的第一作者本科毕业于哪所大学？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2205.14135",
+      "question": "FlashAttention 在昇腾芯片上的实测加速比是多少？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2309.06180",
+      "question": "vLLM 一共支持多少种编程语言？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2305.13245",
+      "question": "GQA 模型的商业授权费用是多少？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2007.14062",
+      "question": "BigBird 的训练总花费折合多少美元？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "1512.03385",
+      "question": "ResNet 在视频动作识别任务上的准确率是多少？",
       "expect": "refuse",
       "must_contain": []
     }

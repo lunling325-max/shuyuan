@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -543,6 +544,19 @@ def compare(paper_id: str, other_id: str, summarize: bool = True) -> CompareOut:
     )
 
 
+_CHAPTER_HINT = re.compile(r"第\s*(\d{1,2})\s*章|chapter\s+(\d{1,2})", re.IGNORECASE)
+
+
+def _chapters_in(question: str) -> set[int] | None:
+    """问题里点名的章号（"第 9 章" / "Chapter 9"）。
+
+    只做一件确定性的事：把数字抽出来交给检索层并入候选章节。
+    没有点名就返回 None，行为与之前完全一致。
+    """
+    nums = {int(a or b) for a, b in _CHAPTER_HINT.findall(question or "")}
+    return nums or None
+
+
 @app.post("/api/papers/{paper_id}/qa", response_model=AnswerOut)
 def ask(paper_id: str, req: QARequest) -> AnswerOut:
     paper = _get(paper_id)
@@ -553,6 +567,7 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
     hits = retrieve(
         req.question, retriever=paper.bm25, k=req.k, expand=req.expand,
         queries=queries, trace=trace, dense=dense_for(paper),
+        hint_chapters=_chapters_in(req.question),
     )
     candidate_chunks = trace.get("candidates", 0) if trace.get("narrowed") else 0
 

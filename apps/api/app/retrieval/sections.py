@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import re
+
 import math
 from dataclasses import dataclass
 
@@ -87,6 +89,21 @@ class SectionIndex:
                 scored.append((s, i))
         scored.sort(key=lambda x: (-x[0], x[1]))   # 同分按序号，保证结果可复现
         return [SectionHit(self.names[i], round(s, 4), self.positions[i]) for s, i in scored]
+
+    def positions_of_chapters(self, chapters: set[int]) -> set[int]:
+        """按章号取整章的块位置。
+
+        为什么要这个口子：跨章节问题（"第 9 章的正则化针对第 8 章哪类误差"）里，
+        提问**已经点名了章节**。只靠词法打分选候选，另一章常常整章进不来，
+        结果 k 从 6 加到 20 都只覆盖到一处（2026-12-05 实测）。既然问题自己说了
+        是哪两章，就直接把那两章并进候选 —— 这是确定性信息，不需要模型去猜。
+        """
+        picked: set[int] = set()
+        for name, positions in zip(self.names, self.positions):
+            m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", name or "")
+            if m and int(m.group(1)) in chapters:
+                picked.update(positions)
+        return picked
 
     def candidates(self, queries: list[str], *, top_sections: int = 3) -> set[int]:
         """多条检索式各挑若干节，取并集 —— 与 RRF 的"多路召回"是同一个思路。"""

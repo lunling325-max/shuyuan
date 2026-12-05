@@ -1,0 +1,36 @@
+{
+  "note": "长文档多跳题单（针对 541 页教材《Understanding Deep Learning》）。判据两条：①证据块必须来自**两个不同章节**（按 section 前缀的章号判），只召回一处算没答完整；②结论里出现期望关键词。答案分布在两处是这类题的常态，单轮检索通常只能拿到一处 —— 这条评测就是量它能不能把两处都找出来。",
+  "paper": "Understanding Deep Learning",
+  "tasks": [
+    {
+      "question": "反向传播（第 7 章）与梯度下降（第 6 章）在训练中各自负责哪一步？",
+      "chapters": [6, 7],
+      "must_contain": ["梯度|gradient"]
+    },
+    {
+      "question": "卷积网络（第 10 章）为什么比全连接网络更适合图像？",
+      "chapters": [10],
+      "must_contain": ["卷积|convolution|参数|局部"]
+    },
+    {
+      "question": "注意力机制（第 12 章）与循环网络（第 11 章）在处理长序列上有什么区别？",
+      "chapters": [11, 12],
+      "must_contain": ["注意力|attention|序列|长"]
+    },
+    {
+      "question": "第 9 章讲的正则化，针对的是第 8 章里哪一类误差？",
+      "chapters": [8, 9],
+      "must_contain": ["过拟合|方差|variance|噪声"]
+    },
+    {
+      "question": "扩散模型（第 18 章）与生成对抗网络（第 15 章）在生成方式上有什么主要差异？",
+      "chapters": [15, 18],
+      "must_contain": ["生成|generat|噪声|判别"]
+    },
+    {
+      "question": "Transformer（第 12 章）相比卷积网络（第 10 章）在建模长距离依赖上有什么优势？",
+      "chapters": [10, 12],
+      "must_contain": ["距离|distance|感受野|全局|attention|注意力"]
+    }
+  ]
+}

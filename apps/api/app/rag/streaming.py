@@ -15,6 +15,7 @@ import json
 from typing import Any
 
 from app.guardrails.citation import VerifiedClaim, summarize
+from app.llm.client import first_json_object
 from app.rag.answer import _parse_claims, build_evidence
 from app.retrieval.bm25 import Hit
 
@@ -103,9 +104,14 @@ def parse_model_claims(raw: str, *, doc_id: str) -> list:
     复用 `answer._parse_claims`，保证流式与非流式对同一份模型输出
     的解析规则完全一致（比如空 text、非字符串 quotes 的处理）。
     """
-    data = json.loads(_strip_code_fence(raw))
+    # 与非流式走同一条路：从原始输出里取第一个完整 JSON 对象。
+    # 只认"整段就是 JSON"会让模型多写一句"好的，以下是结果："就整条失败，
+    # 而同一份输出在非流式接口里是能解析的 —— 两条链路的容错不该不一致。
+    data = first_json_object(_strip_code_fence(raw))
+    if data is None:
+        data = first_json_object(raw)
     if not isinstance(data, dict):
-        raise ValueError("模型输出不是 JSON 对象")
+        raise ValueError("模型输出里找不到 JSON 对象")
     return _parse_claims(data, doc_id)
 
 

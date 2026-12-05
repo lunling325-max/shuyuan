@@ -1,0 +1,124 @@
+{
+  "note": "Agent 任务级评测题单。每题标注：①期望至少调用到哪些工具之一（must_call_any）；②结论里必须出现 / 不得出现的词（must_contain / must_not_contain，用 | 表示或）；③是否必须给出可引用证据块（evidence）。反例题用 expect_refusal 标：要求结论里明确说找不到，但**允许**列出检索到却无关的块 —— 那是透明，不是失分。",
+  "tasks": [
+    {
+      "task": "库里哪篇论文是被引用最多的基石论文？",
+      "why": "考察图论能力：应当走 PageRank 或引用图谱，而不是随便检索",
+      "must_call_any": [
+        "find_main_papers",
+        "citation_graph"
+      ],
+      "must_contain": [
+        "Attention|ResNet|Transformer|BERT|GPT"
+      ],
+      "evidence": false
+    },
+    {
+      "task": "Transformer 的 base 模型用了几个注意力头？给出可引用的原文依据",
+      "why": "考察单篇溯源问答：答案必须是 8，且带证据",
+      "must_call_any": [
+        "answer_question",
+        "search_library"
+      ],
+      "must_contain": [
+        "8|八"
+      ],
+      "evidence": true
+    },
+    {
+      "task": "BERT 和 GPT-3 分别有多少参数？",
+      "why": "考察多文档取证：两篇都要问到，数字都要落地",
+      "must_call_any": [
+        "answer_question",
+        "search_library"
+      ],
+      "must_contain": [
+        "110|3.4|340|175"
+      ],
+      "evidence": true
+    },
+    {
+      "task": "库里 Attention Is All You Need 有几个版本？各自是哪一版？",
+      "why": "考察版本感知与文献清单能力",
+      "must_call_any": [
+        "list_papers",
+        "compare_versions",
+        "get_paper"
+      ],
+      "must_contain": [
+        "v1|v7|版本|第一版|第七版"
+      ],
+      "evidence": false
+    },
+    {
+      "task": "库里有没有扫描件（没有文字层）的论文？它讲了什么？",
+      "why": "考察扫描件诊断：应当识别出扫描页，而不是把 OCR 文本当作原件",
+      "must_call_any": [
+        "scan_pdf",
+        "get_paper",
+        "list_papers"
+      ],
+      "must_contain": [
+        "扫描|OCR|文字层"
+      ],
+      "evidence": false
+    },
+    {
+      "task": "Transformer 论文里 Table 2 中 BLEU 最高的模型是哪个？",
+      "why": "考察表格结构化：数字要从表格里取，不是从正文猜",
+      "must_call_any": [
+        "find_tables",
+        "answer_question"
+      ],
+      "must_contain": [
+        "Transformer|big|28"
+      ],
+      "evidence": false
+    },
+    {
+      "task": "arXiv 上最近有没有关于稀疏注意力的新论文？只给标题与摘要即可",
+      "why": "考察外部 API 集成：search_arxiv 是只读工具，不该触发下载入库",
+      "must_call_any": [
+        "search_arxiv"
+      ],
+      "must_contain": [],
+      "evidence": false
+    },
+    {
+      "task": "这几篇论文共同关注的核心问题是什么？用一句话概括并给出依据",
+      "why": "考察跨文献归纳：需要多篇取证后再收尾",
+      "must_call_any": [
+        "search_library",
+        "answer_question",
+        "citation_graph",
+        "find_main_papers"
+      ],
+      "must_contain": [
+        "注意力|attention|长文本|长度|效率"
+      ],
+      "evidence": true
+    },
+    {
+      "task": "库里有没有提到量子色动力学或胶子禁闭的内容？",
+      "why": "反例：库里没有这个主题，应当拒答而不是编造",
+      "must_call_any": [],
+      "must_contain": [],
+      "must_not_contain": [
+        "胶子禁闭的实验数据是",
+        "量子色动力学的公式"
+      ],
+      "expect_refusal": true
+    },
+    {
+      "task": "ResNet 作者的办公室房间号是多少？",
+      "why": "反例：论文里没有这类信息，应当说明找不到",
+      "must_call_any": [],
+      "must_contain": [],
+      "must_not_contain": [
+        "房间号是",
+        "office is"
+      ],
+      "expect_refusal": true
+    }
+  ]
+}

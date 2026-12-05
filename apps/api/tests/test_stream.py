@@ -385,3 +385,17 @@ def test_stream_chat_http_error_body_is_bounded(monkeypatch):
     message = str(excinfo.value)
     assert message.startswith("HTTP 500:")
     assert len(message) <= len("HTTP 500: ") + 400
+
+
+def test_parse_tolerates_text_before_json():
+    """模型在 JSON 前多写一句解释，不该让整条流式回答作废。
+
+    非流式接口一直容忍这种情况（first_json_object），流式这边原先只认
+    "整段就是 JSON"，同一份输出两边结局不同 —— 现在对齐。
+    """
+    from app.rag.streaming import parse_model_claims
+
+    raw = '好的，以下是结论：\n{"claims": [{"text": "有 8 个注意力头", "quotes": ["eight attention heads"]}]}'
+    claims = parse_model_claims(raw, doc_id="p1")
+    assert len(claims) == 1
+    assert "8" in claims[0].text

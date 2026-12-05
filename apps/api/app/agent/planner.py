@@ -120,6 +120,8 @@ DECIDE_SYSTEM_PROMPT = """你是科研助手 Agent 的执行器。你刚执行�
 - evidence 只能引用上面观测里真实出现过的 [paper_id #chunk_index]；
   服务端会重新校验，编造的指针会被丢弃。
 - answer 里不要粘贴"原文引用"，引用统一放在 evidence 指针里。
+- 任务里出现"依据 / 原文 / 证据 / 引用"这类要求时，finish 必须带 evidence，
+  而且 evidence 只能取自本轮观测；空手收尾等于没有交付任务要的东西。
 - 信息已经足够就 finish，不要为了多调工具而继续。"""
 
 
@@ -293,11 +295,13 @@ def _parse_plan(
     task: str, raw: object, tools: ToolRegistry, max_steps: int
 ) -> Plan:
     if not isinstance(raw, dict):
-        return Plan(task=task, notes=["模型输出不是 JSON 对象，计划为空。"])
+        return Plan(task=task, degraded=True,
+                    notes=["模型输出不是 JSON 对象，计划为空。"])
 
     items = raw.get("steps")
     if not isinstance(items, list):
-        return Plan(task=task, notes=["模型输出里没有 steps 数组，计划为空。"])
+        return Plan(task=task, degraded=True,
+                    notes=["模型输出里没有 steps 数组，计划为空。"])
 
     notes: list[str] = []
     if len(items) > max_steps:
@@ -361,7 +365,10 @@ def _parse_plan(
 
     if not steps:
         notes.append("没有通过校验的可执行步骤。")
-    return Plan(task=task, steps=steps, notes=notes, dropped=dropped)
+    # 一步都没落地说明这一轮规划没起作用，界面必须标出来（degraded），
+    # 否则它只会显示一个空计划，看着像"模型认为不需要做事"。
+    return Plan(task=task, steps=steps, notes=notes, dropped=dropped,
+                degraded=not steps)
 
 
 def _autogroup_readonly_runs(steps: list[PlanStep], tools: ToolRegistry) -> None:
@@ -625,6 +632,18 @@ def _local_answer(trace: list[TraceEntry]) -> str:
 # ---------------------------------------------------------------- 运行
 
 
+EVIDENCE_HINTS = ("依据", "原文", "证据", "引用", "出处", "页码", "来源")
+
+
+def task_requires_evidence(task: str) -> bool:
+    """任务里明确要"依据/原文/证据"时，finish 必须带 evidence。
+
+    实测这类任务上模型会看完一步摘要就收尾、一条证据都不给，
+    只靠提示词约束不住（三次全空手），所以由服务端把这条契约变成硬判据。
+    """
+    return any(hint in (task or "") for hint in EVIDENCE_HINTS)
+
+
 def _take_batch(queue: list[PlanStep], budget: int) -> list[PlanStep]:
     """从队首取一批可以并发执行的步骤。
 
@@ -704,6 +723,8 @@ def run_task(
     queue = list(plan.steps)
     executed = 0
     llm_available = not plan.degraded
+    evidence_required = task_requires_evidence(task)
+    evidence_reminded = False
     finish_answer: str | None = None
     finish_evidence: list[Any] | None = None
 
@@ -749,6 +770,38 @@ def run_task(
 
         decision = _parse_decision(raw, tools)
         if decision.kind == "finish":
+            # 判"空手"要看**解析后还剩几条**：模型给了一堆指针、但全部指向本轮没观测过的块，
+            # 与一条没给是同一个结果（都会被服务端剔除）。
+            resolved, _dropped = _resolve_evidence(
+                decision.evidence if isinstance(decision.evidence, list) else [], observed
+            )
+            empty_evidence = not resolved
+            # 任务要依据，而模型空手收尾：退回循环再要一次（只提醒一次，避免死循环）。
+            if (
+                evidence_required
+                and empty_evidence
+                and not evidence_reminded
+                and executed < limit
+            ):
+                evidence_reminded = True
+                notes.append("模型收尾时未给出证据，已要求补齐一次。")
+                continue
+            # 提醒过了仍然空手：说明本轮观测里根本没有可用证据（例如第一步用的是
+            # find_main_papers，它只回摘要不回块）。服务端补一次检索取证，
+            # 让下一步有真实块可引 —— 这一步会照常出现在轨迹里，不隐藏。
+            if (
+                evidence_required
+                and empty_evidence
+                and evidence_reminded
+                and executed < limit
+            ):
+                queue.insert(0, PlanStep(
+                    id=0, tool="search_library",
+                    args={"query": task[:400], "k": 5},
+                    why="任务要求给出依据，服务端补一次检索取证",
+                ))
+                notes.append("本轮没有可用证据块，已由服务端补一次库内检索。")
+                continue
             finish_answer = decision.answer
             finish_evidence = decision.evidence
             if queue:

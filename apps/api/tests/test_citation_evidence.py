@@ -55,7 +55,7 @@ def chunk_on(page: int, box=(50.0, 100.0, 500.0, 300.0)) -> Chunk:
 
 def test_quote_inside_evidence_chunk_passes():
     index = FakeIndex({1: anchor_at(1, 100, 150)})
-    claims = [Claim(text="结论一", quotes=[Quote(doc="p1", text="dominant sequence")])]
+    claims = [Claim(text="结论一", quotes=[Quote(doc="p1", text="the dominant sequence transduction models")])]
 
     got = verify_claims(claims, {"p1": index}, evidence={"p1": [chunk_on(1)]})
 
@@ -66,7 +66,7 @@ def test_quote_inside_evidence_chunk_passes():
 def test_quote_from_other_page_is_rejected_even_if_verbatim():
     """文字真实但不在证据块里 —— 这正是要拦住的情形。"""
     index = FakeIndex({1: anchor_at(40, 100, 150)})
-    claims = [Claim(text="结论二", quotes=[Quote(doc="p1", text="dominant sequence")])]
+    claims = [Claim(text="结论二", quotes=[Quote(doc="p1", text="the dominant sequence transduction models")])]
 
     got = verify_claims(claims, {"p1": index}, evidence={"p1": [chunk_on(1)]})
 
@@ -77,7 +77,7 @@ def test_quote_from_other_page_is_rejected_even_if_verbatim():
 
 def test_quote_on_same_page_but_outside_box_is_rejected():
     index = FakeIndex({1: anchor_at(1, 900, 700)})   # 同一页，但在框外
-    claims = [Claim(text="结论三", quotes=[Quote(doc="p1", text="dominant sequence")])]
+    claims = [Claim(text="结论三", quotes=[Quote(doc="p1", text="the dominant sequence transduction models")])]
 
     got = verify_claims(claims, {"p1": index}, evidence={"p1": [chunk_on(1)]})
 
@@ -87,7 +87,7 @@ def test_quote_on_same_page_but_outside_box_is_rejected():
 def test_without_evidence_the_old_behaviour_is_kept():
     """不传 evidence 时行为与加这个判据之前一致。"""
     index = FakeIndex({1: anchor_at(40, 100, 150)})
-    claims = [Claim(text="结论四", quotes=[Quote(doc="p1", text="dominant sequence")])]
+    claims = [Claim(text="结论四", quotes=[Quote(doc="p1", text="the dominant sequence transduction models")])]
 
     got = verify_claims(claims, {"p1": index})
 
@@ -101,8 +101,8 @@ def test_partial_evidence_counts_are_reported():
         Claim(
             text="结论五",
             quotes=[
-                Quote(doc="p1", text="dominant sequence"),
-                Quote(doc="p1", text="another verbatim line"),
+                Quote(doc="p1", text="the dominant sequence transduction models"),
+                Quote(doc="p1", text="the dominant sequence transduction models"),
             ],
         )
     ]
@@ -121,8 +121,48 @@ def test_hit_objects_are_accepted_not_only_chunks():
             self.chunk = chunk
 
     index = FakeIndex({1: anchor_at(1, 100, 150)})
-    claims = [Claim(text="结论六", quotes=[Quote(doc="p1", text="dominant sequence")])]
+    claims = [Claim(text="结论六", quotes=[Quote(doc="p1", text="the dominant sequence transduction models")])]
 
     got = verify_claims(claims, {"p1": index}, evidence={"p1": [Hit(chunk_on(1))]})
 
     assert got[0].status == "supported"
+
+
+# ------------------------------------------------------------ 字符级复核
+
+
+def test_token_exact_but_char_mismatch_is_downgraded():
+    """词元对得上、字符差太多时降为 weak。
+
+    实测案例：模型把 "R^d" 写成 "Rd"、连字符去掉，词元流里一模一样，
+    字符层面只重合 102/114。这种引用不该挂"逐字命中"的标签。
+    """
+    class Index:
+        def find(self, text, min_similarity=0.90):
+            return Anchor(
+                page=1, rect=(100, 150, 200, 160),
+                source_text="Note that R d is an orthogonal matrix which ensures stability",
+                exact=True, similarity=1.0, token_span=(0, 6),
+            )
+
+    claims = [Claim(text="结论", quotes=[Quote(
+        doc="p1", text="Note that Rd is an orthogonal matrix, which guarantees stability")])]
+
+    got = verify_claims(claims, {"p1": Index()})
+    # 词元对上、字符不合：按"不采信"处理 —— 与"逐字命中"的宣称保持一致
+    assert got[0].status == "unsupported"
+    assert not got[0].anchors
+
+
+def test_verbatim_quote_stays_supported():
+    class Index:
+        def find(self, text, min_similarity=0.90):
+            return Anchor(
+                page=1, rect=(100, 150, 200, 160),
+                source_text="the dominant sequence transduction models are based on complex networks",
+                exact=True, similarity=1.0, token_span=(0, 9),
+            )
+
+    claims = [Claim(text="结论", quotes=[Quote(
+        doc="p1", text="the dominant sequence transduction models are based on complex networks")])]
+    assert verify_claims(claims, {"p1": Index()})[0].status == "supported"

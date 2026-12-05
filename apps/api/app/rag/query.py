@@ -14,6 +14,8 @@ BM25 把中文切成 0 个 token，一条都召回不了 —— 词法通道对�
 
 from __future__ import annotations
 
+import os
+
 from app.rag.glossary import expand_offline
 from app.retrieval.bm25 import Hit, reciprocal_rank_fusion
 
@@ -101,6 +103,105 @@ def _maybe_rerank(
     )
 
 
+# 章节粗筛每条检索式挑几节。默认 3 是单点问题上的取值；跨章节问题
+# （"第 9 章的正则化针对第 8 章哪类误差"）答案分在两处，3 节常常只覆盖到一处。
+# 可用环境变量调整，取值需同时看单点与跨章节两类评测，别只顾一头。
+SECTION_TOP_K_ENV = "SECTION_TOP_K"
+
+
+def _section_top_k() -> int:
+    raw = os.environ.get(SECTION_TOP_K_ENV, "").strip()
+    try:
+        value = int(raw) if raw else 3
+    except ValueError:
+        value = 3
+    return max(1, min(value, 20))
+
+
+def _hinted_hits(
+    retriever, sections, queries: list[str], chapters: set[int], k: int
+) -> list[Hit]:
+    """按问题点名的章各取几块，返回（已按章轮转交错的）证据。
+
+    为什么单独再检一次：把整章并进候选之后，块级 BM25 仍然只回分数最高的那一章 ——
+    候选变宽了，但 k 条结果依旧被主题更相关的一章占满（实测 k 加到 20 也一样）。
+    问题已经明确说了是哪几章，就按章分别取，确保每章都有代表。
+    """
+    per = max(1, k // max(1, len(chapters)))
+    per_chapter: list[list[Hit]] = []
+    for num in sorted(chapters):
+        positions = sections.positions_of_chapters({num})
+        if not positions:
+            continue
+        rankings = [retriever.search(q, k=per, restrict=positions) for q in queries]
+        fused = reciprocal_rank_fusion([r for r in rankings if r], limit=per)
+        if fused:
+            per_chapter.append(fused)
+
+    if not per_chapter:
+        return []
+    out: list[Hit] = []
+    round_no = 0
+    while len(out) < k:
+        added = False
+        for bucket in per_chapter:
+            if round_no < len(bucket):
+                out.append(bucket[round_no])
+                added = True
+                if len(out) >= k:
+                    break
+        if not added:
+            break
+        round_no += 1
+    return out
+
+
+DIVERSITY_ENV = "RETRIEVAL_DIVERSITY"
+
+
+def _diversity_enabled() -> bool:
+    return os.environ.get(DIVERSITY_ENV, "").strip().lower() in {"1", "true", "on"}
+
+
+def _diversify(hits: list[Hit], k: int) -> list[Hit]:
+    """按章节轮转取块：避免 6 条证据被同一章占满。
+
+    起因（2026-12-05 实测）：跨章节问题（"第 9 章的正则化针对第 8 章哪类误差"）
+    只召回其中一章 —— 章节候选数从 3 加到 8 都没用，瓶颈在融合后只取 k 条、
+    而同主题块彼此相似，把另一章整章挤了出去。
+
+    做法：先按原分数取 3k 条候选，再按"章节"轮转挑，凑满 k 条。
+    同章内部仍按分数排序，单主题问题本来就只有一章，几乎不受影响。
+    """
+    if len(hits) <= k:
+        return hits
+    pool = hits[: max(k * 3, k + 6)]
+    buckets: dict[str, list[Hit]] = {}
+    order: list[str] = []
+    for hit in pool:
+        key = (hit.chunk.section or "").strip()
+        if key not in buckets:
+            buckets[key] = []
+            order.append(key)
+        buckets[key].append(hit)
+
+    out: list[Hit] = []
+    round_no = 0
+    while len(out) < k:
+        added = False
+        for key in order:
+            bucket = buckets[key]
+            if round_no < len(bucket):
+                out.append(bucket[round_no])
+                added = True
+                if len(out) >= k:
+                    break
+        if not added:
+            break
+        round_no += 1
+    return out
+
+
 def retrieve(
     question: str,
     *,
@@ -114,6 +215,7 @@ def retrieve(
     rerank: str | None = None,
     rerank_alpha: float = 1.0,
     rerank_terms: int = 1,
+    hint_chapters: set[int] | None = None,
 ) -> list[Hit]:
     """多路召回 + RRF。词法通道与向量通道并行，各查每一条检索式。
 
@@ -143,7 +245,12 @@ def retrieve(
         sections = _section_index(retriever)
         if sections is not None:
             corpus = len(retriever.chunks)
-            candidates = sections.candidates(queries)
+            candidates = sections.candidates(queries, top_sections=_section_top_k())
+            if hint_chapters:
+                # 问题点名了章节：把这些章整章并进候选，再走后面的块级检索。
+                extra = sections.positions_of_chapters(hint_chapters)
+                if extra:
+                    candidates = (candidates or set()) | extra
             if candidates:
                 narrowed: list[list[Hit]] = []
                 for q in queries:
@@ -151,6 +258,12 @@ def retrieve(
                     if hits:
                         narrowed.append(hits)
                 fused_narrow = reciprocal_rank_fusion(narrowed, limit=k) if narrowed else []
+                if hint_chapters and sections is not None:
+                    # 点名的章各取几块，插到常规结果前面：跨章节问题两处证据都要在
+                    hinted = _hinted_hits(retriever, sections, queries, hint_chapters, k)
+                    if hinted:
+                        seen = {id(h.chunk) for h in hinted}
+                        fused_narrow = (hinted + [h for h in fused_narrow if id(h.chunk) not in seen])[:k]
                 if len(fused_narrow) >= k:
                     # 只有真的用了粗筛才记——退回去用全局时，别让界面说"粗筛过"
                     if trace is not None:
@@ -174,7 +287,8 @@ def retrieve(
     # 没有带来任何提升（两者都是 66.7%），所以保持最简单的等权。
     # 细节见 docs/EXPERIMENTS.md E-003。
     fused = reciprocal_rank_fusion(rankings, limit=k)
-    return _maybe_rerank(
+    ranked = _maybe_rerank(
         fused, queries, rerank=rerank,
         alpha=rerank_alpha, terms=rerank_terms, retriever=retriever,
     )
+    return _diversify(ranked, k) if _diversity_enabled() else ranked
