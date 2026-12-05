@@ -23,17 +23,17 @@
 
 body {
   font-family: "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", system-ui, sans-serif;
-  font-size: 10pt; line-height: 1.5; color: #000; max-width: none;
+  font-size: 10pt; line-height: 1.46; color: #000; max-width: none;
 }
 
 /* pandoc 会把 --metadata title 渲染成一个大标题；文档本身已有 H1，藏掉避免重复 */
 header#title-block-header { display: none; }
 
 h1 { font-size: 20pt; text-align: center; border-bottom: 0; padding-bottom: 0; margin-top: 0; }
-h2 { font-size: 14pt; margin-top: 15pt; page-break-after: avoid; color: #000; }
+h2 { font-size: 14pt; margin-top: 13pt; page-break-after: avoid; color: #000; }
 h3 { font-size: 11.5pt; margin-top: 12pt; page-break-after: avoid; }
 
-table { border-collapse: collapse; width: 100%; font-size: 8.3pt; margin: 6pt 0; page-break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; font-size: 8.1pt; margin: 6pt 0; page-break-inside: avoid; }
 th, td { border: 1px solid #999; padding: 1.5px 4px; text-align: left; vertical-align: top; }
 th { background: #eee; font-weight: 700; }
 

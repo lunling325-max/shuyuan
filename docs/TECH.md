@@ -28,51 +28,52 @@
 <div class="row l3"><span class="t">2.1 部署形态</span><span class="p">3</span></div>
 <div class="row l3"><span class="t">2.2 为什么是这个形态</span><span class="p">4</span></div>
 <div class="row l3"><span class="t">2.3 AI 技术方案：选了谁、怎么接、怎么调优</span><span class="p">4</span></div>
-<div class="row"><span class="t">3. 关键技术一：抗幻觉溯源</span><span class="p">5</span></div>
-<div class="row l3"><span class="t">3.1 机制</span><span class="p">5</span></div>
-<div class="row l3"><span class="t">3.2 三个把校验器打回重做的 bug（E-002）</span><span class="p">6</span></div>
-<div class="row l3"><span class="t">3.3 一个已知边界（诚实声明）</span><span class="p">7</span></div>
-<div class="row l3"><span class="t">3.4 编号是给人看的指针，不是证据的身份</span><span class="p">7</span></div>
-<div class="row l3"><span class="t">3.5 跨文献对比：一条结论，两条引用，各回各家</span><span class="p">7</span></div>
-<div class="row"><span class="t">4. 关键技术二：跨语言检索</span><span class="p">7</span></div>
-<div class="row l3"><span class="t">4.1 起点：词法通道对中文完全失明</span><span class="p">7</span></div>
-<div class="row l3"><span class="t">4.2 评测集与结论</span><span class="p">7</span></div>
-<div class="row l3"><span class="t">4.3 断网也要能用：内置术语表（离线跨语言）</span><span class="p">8</span></div>
-<div class="row l3"><span class="t">4.4 评测方法本身的一个教训</span><span class="p">8</span></div>
-<div class="row l3"><span class="t">4.5 划词翻译：只翻选中的那一句</span><span class="p">8</span></div>
-<div class="row l3"><span class="t">4.6 长文档：章节粗筛 → 块级检索</span><span class="p">9</span></div>
-<div class="row"><span class="t">5. 关键技术三：多模态解析</span><span class="p">9</span></div>
-<div class="row l3"><span class="t">5.1 扫描件：无文字层 PDF</span><span class="p">9</span></div>
-<div class="row l3"><span class="t">5.2 表格：把版面还原成行×列</span><span class="p">10</span></div>
-<div class="row l3"><span class="t">5.3 插图</span><span class="p">11</span></div>
-<div class="row l3"><span class="t">5.4 章节标题：字号门槛是量出来的</span><span class="p">11</span></div>
-<div class="row l3"><span class="t">5.5 图文互链：正文的「Figure 9」与图注卡片之间</span><span class="p">12</span></div>
-<div class="row l3"><span class="t">5.6 作者与机构：只认版面，认不出就留空</span><span class="p">13</span></div>
-<div class="row l3"><span class="t">5.7 公式：只认作者写了编号的那些</span><span class="p">14</span></div>
-<div class="row l3"><span class="t">5.8 CSV → 图：图注里的每个数字都要能核验</span><span class="p">16</span></div>
-<div class="row l3"><span class="t">5.9 架构拓扑图：模型只出结构，脚本由结构渲染</span><span class="p">17</span></div>
-<div class="row"><span class="t">6. 关键技术四：Agent 编排</span><span class="p">17</span></div>
-<div class="row l3"><span class="t">6.1 结构</span><span class="p">17</span></div>
-<div class="row l3"><span class="t">6.2 为什么不用框架</span><span class="p">17</span></div>
-<div class="row"><span class="t">7. 关键技术五：版本感知与引用图谱</span><span class="p">18</span></div>
-<div class="row l3"><span class="t">7.1 版本判定靠标定，不靠直觉</span><span class="p">18</span></div>
-<div class="row l3"><span class="t">7.2 引用识别与 PageRank</span><span class="p">19</span></div>
-<div class="row l3"><span class="t">7.3 引用含金量：库外的被引次数</span><span class="p">19</span></div>
-<div class="row l3"><span class="t">7.4 arXiv 定期追踪：记录已见内容才构成追踪</span><span class="p">20</span></div>
-<div class="row l3"><span class="t">7.5 推荐排序：相关性为主，口味只加一成</span><span class="p">22</span></div>
-<div class="row"><span class="t">8. 测试与部署</span><span class="p">23</span></div>
-<div class="row l3"><span class="t">8.1 测试与质量</span><span class="p">23</span></div>
-<div class="row l3"><span class="t">8.2 降级策略</span><span class="p">23</span></div>
-<div class="row l3"><span class="t">8.2.1 限流：宽到演示碰不到，窄到滥用撞墙</span><span class="p">23</span></div>
-<div class="row l3"><span class="t">8.3 部署（2026-11-07 实测）</span><span class="p">24</span></div>
-<div class="row"><span class="t">9. 评测汇总</span><span class="p">25</span></div>
-<div class="row"><span class="t">10. 可复现</span><span class="p">26</span></div>
-<div class="row"><span class="t">11. 创新点说明</span><span class="p">26</span></div>
-<div class="row l3"><span class="t">11.1 技术创新点</span><span class="p">26</span></div>
-<div class="row l3"><span class="t">11.2 应用创新点</span><span class="p">27</span></div>
-<div class="row"><span class="t">12. 总结与展望</span><span class="p">27</span></div>
-<div class="row"><span class="t">附录 A：主要接口</span><span class="p">28</span></div>
-<div class="row"><span class="t">附录 B：目录结构（节选）</span><span class="p">28</span></div>
+<div class="row l3"><span class="t">2.4 AI 协同贡献与 Prompt 调优</span><span class="p">5</span></div>
+<div class="row"><span class="t">3. 关键技术一：抗幻觉溯源</span><span class="p">6</span></div>
+<div class="row l3"><span class="t">3.1 机制</span><span class="p">6</span></div>
+<div class="row l3"><span class="t">3.2 三个把校验器打回重做的 bug（E-002）</span><span class="p">8</span></div>
+<div class="row l3"><span class="t">3.3 一个已知边界（诚实声明）</span><span class="p">9</span></div>
+<div class="row l3"><span class="t">3.4 编号是给人看的指针，不是证据的身份</span><span class="p">9</span></div>
+<div class="row l3"><span class="t">3.5 跨文献对比：一条结论，两条引用，各回各家</span><span class="p">9</span></div>
+<div class="row"><span class="t">4. 关键技术二：跨语言检索</span><span class="p">9</span></div>
+<div class="row l3"><span class="t">4.1 起点：词法通道对中文完全失明</span><span class="p">9</span></div>
+<div class="row l3"><span class="t">4.2 评测集与结论</span><span class="p">9</span></div>
+<div class="row l3"><span class="t">4.3 断网也要能用：内置术语表（离线跨语言）</span><span class="p">10</span></div>
+<div class="row l3"><span class="t">4.4 评测方法本身的一个教训</span><span class="p">10</span></div>
+<div class="row l3"><span class="t">4.5 划词翻译：只翻选中的那一句</span><span class="p">10</span></div>
+<div class="row l3"><span class="t">4.6 长文档：章节粗筛 → 块级检索</span><span class="p">11</span></div>
+<div class="row"><span class="t">5. 关键技术三：多模态解析</span><span class="p">11</span></div>
+<div class="row l3"><span class="t">5.1 扫描件：无文字层 PDF</span><span class="p">11</span></div>
+<div class="row l3"><span class="t">5.2 表格：把版面还原成行×列</span><span class="p">12</span></div>
+<div class="row l3"><span class="t">5.3 插图</span><span class="p">13</span></div>
+<div class="row l3"><span class="t">5.4 章节标题：字号门槛是量出来的</span><span class="p">13</span></div>
+<div class="row l3"><span class="t">5.5 图文互链：正文的「Figure 9」与图注卡片之间</span><span class="p">14</span></div>
+<div class="row l3"><span class="t">5.6 作者与机构：只认版面，认不出就留空</span><span class="p">15</span></div>
+<div class="row l3"><span class="t">5.7 公式：只认作者写了编号的那些</span><span class="p">16</span></div>
+<div class="row l3"><span class="t">5.8 CSV → 图：图注里的每个数字都要能核验</span><span class="p">18</span></div>
+<div class="row l3"><span class="t">5.9 架构拓扑图：模型只出结构，脚本由结构渲染</span><span class="p">19</span></div>
+<div class="row"><span class="t">6. 关键技术四：Agent 编排</span><span class="p">19</span></div>
+<div class="row l3"><span class="t">6.1 结构</span><span class="p">19</span></div>
+<div class="row l3"><span class="t">6.2 为什么不用框架</span><span class="p">19</span></div>
+<div class="row"><span class="t">7. 关键技术五：版本感知与引用图谱</span><span class="p">20</span></div>
+<div class="row l3"><span class="t">7.1 版本判定靠标定，不靠直觉</span><span class="p">20</span></div>
+<div class="row l3"><span class="t">7.2 引用识别与 PageRank</span><span class="p">21</span></div>
+<div class="row l3"><span class="t">7.3 引用含金量：库外的被引次数</span><span class="p">21</span></div>
+<div class="row l3"><span class="t">7.4 arXiv 定期追踪：记录已见内容才构成追踪</span><span class="p">22</span></div>
+<div class="row l3"><span class="t">7.5 推荐排序：相关性为主，口味只加一成</span><span class="p">23</span></div>
+<div class="row"><span class="t">8. 测试与部署</span><span class="p">25</span></div>
+<div class="row l3"><span class="t">8.1 测试与质量</span><span class="p">25</span></div>
+<div class="row l3"><span class="t">8.2 降级策略</span><span class="p">25</span></div>
+<div class="row l3"><span class="t">8.2.1 限流：宽到演示碰不到，窄到滥用撞墙</span><span class="p">25</span></div>
+<div class="row l3"><span class="t">8.3 部署（2026-11-07 实测）</span><span class="p">26</span></div>
+<div class="row"><span class="t">9. 评测汇总</span><span class="p">27</span></div>
+<div class="row"><span class="t">10. 可复现</span><span class="p">28</span></div>
+<div class="row"><span class="t">11. 创新点说明</span><span class="p">28</span></div>
+<div class="row l3"><span class="t">11.1 技术创新点</span><span class="p">28</span></div>
+<div class="row l3"><span class="t">11.2 应用创新点</span><span class="p">29</span></div>
+<div class="row"><span class="t">12. 总结与展望</span><span class="p">29</span></div>
+<div class="row"><span class="t">附录 A：主要接口</span><span class="p">30</span></div>
+<div class="row"><span class="t">附录 B：目录结构（节选）</span><span class="p">30</span></div>
 </div>
 
 <!-- TOC:END -->
@@ -172,6 +173,87 @@
 | 检索 | BM25 + 单复数归并 + 扩展 + RRF + 离线术语表；长文档走**章节粗筛 → 块级**两级 | 中文改写可交模型，也可交术语表；模型不可用时后者接手 | 向量通道默认关（§4.2）；改写落盘复用，保证实验可比；两级检索只在 ≥150 块的文档上启用，候选不足即退回全局（E-062） |
 | Prompt 与守卫 | 非流式接口用 `response_format=json_object` 约束输出；流式接口没有该参数，只靠提示词要求 JSON，服务端解析失败即视为无结论 | 服务端三级匹配，命中回填 bbox，不命中即拦下 | 截断容错只认前缀（E-002）；12/12 反例被拦 |
 | Agent 工具 | 自研 planner + 10 工具 | 工具名与参数逐条过 Pydantic，不合规拒执行并回填错误 | 规划 8 步、执行 12 步上限，动态重规划、轨迹全回显 |
+
+### 2.4 AI 协同贡献与 Prompt 调优
+
+#### 2.4.1 两种角色，分开说
+
+AI 在这个项目里出现两次，性质完全不同：**开发期**是写代码的助手，**运行期**是系统的一个组件。
+前者影响的是"我们怎么把它做出来"，后者影响的是"它做出来是什么"，验收要看的是后者。
+
+**开发期**：使用 AI 编程助手完成实现与调试。架构选择、判据阈值、以及在数据不支持时改回原方案，
+这些决定由作者做，依据写在 `docs/EXPERIMENTS.md` 的 64 条实验记录里（E-001 ~ E-064），
+其中包含 4 条被自己数据推翻的假设。可核对的证据有三处：实验记录的编号连续性、
+`git log` 里每个功能的独立提交、以及每条结论后面的实测数字。**AI 辅助的边界**：
+凡是没有实测数字支撑的说法一律不写进文档；凡是被数据推翻的设计，保留在文档里并标注推翻依据。
+
+**运行期**：14 个环节调用大模型，每个环节有明确的输出契约与降级路径（见下表）。
+系统对模型输出一律**不采信**：结论要过引用校验，图注里的数字要逐个核对，工具参数要过 Pydantic，
+拓扑节点要能被绘制。这一层是本文档 §3 与 §6 的主题。
+
+#### 2.4.2 14 个调用点与它们的输出契约
+
+| 环节 | 温度 | 输出契约 | 失败时怎么办 |
+|---|---|---|---|
+| 问答结论 | 0.1 | `{"claims":[{"text","quotes":[逐字英文片段]}]}` | 缺 key 返回 503；解析失败视为无结论 |
+| 流式问答 | 0.1 | 同上，但无 `response_format` | 分阶段发 SSE `error`；已发出的 token 不作数 |
+| 跨文献对比 | 0.1 | `{"claims":[{"text","quotes":[{"paper":"A|B|C","quote"}]}]}` | 缺 key 或校验异常 → 200 + `degraded` |
+| 学术综述 | 0.1 | 3–6 个 `sections`，必须含「研究空白」；`future` 每项带 `status` 与 `why` | 无证据/结构不合格 → 降级并说明 |
+| 写作框架 | 0.1 | `{"outline":[{"title","points":[{"text","evidence":[int]}]}]}` | 无证据 → `outline=[]` + 真实参考文献 |
+| 架构拓扑 | 0.2 | `{"title","nodes","edges"}`，3–10 节点 | 异常 → 空拓扑 + `degraded` |
+| 图表图注 | 0.2 | `{"caption","key_numbers"}` | 编造数字替换为 `[未核实]`；超 1/3 退回模板 |
+| 中译英 | 0.0 | `{"en"}` | 丢失公式/标号整段退回中文原文 |
+| 中英对照 | 0.0 | `{"zh":[...]}`，数组长度等于输入段数 | 段数不符按较短配对并标 `degraded` |
+| 划词翻译 | 0.0 | `{"zh"}` | 丢失标号仍返回但标 `degraded` 并列出丢失片段 |
+| 检索词改写 | 0.0 | `{"queries":[2–3 条英文检索式]}` | 退回内置术语表，再退回原问题 |
+| 版本差异摘要 | 0.1 | `{"changes":[{"section","kind","what"}]}` | 异常 → `ok=False`，差异表照常给出 |
+| Agent 规划 | 0.0 | `{"steps":[{"id","tool","args","why"}]}` | 退回 `fallback_plan()`，只用库内检索 |
+| Agent 决策 | 0.0 | `{"action":"call|finish",...}` | 标 `degraded` 并继续执行剩余计划 |
+
+温度按用途分三档，不是随手设的：**0.0 用于结构化输出**（改写、翻译、Agent 决策），
+**0.1 用于需要组织语言但仍需稳定**（问答、综述、框架、对比、版本摘要），
+**0.2 用于生成性但不承载事实**（图注、拓扑）。0.1 下中文摘要仍会变 —— 同一对文件连跑两次
+措辞不同（E-005），所以差异表由确定性代码给出，模型只负责把它说成人话。
+
+#### 2.4.3 Prompt 设计的四条共同结构
+
+1. **固定 JSON 骨架 + 字段约束**：非流式接口直接设 `response_format=json_object`；
+   流式接口没有这个参数，只能靠提示词要求，因此流式解析更严格（前置解释文字会导致整条失败）。
+2. **要求逐字复制，不允许转述**：问答要求模型给出 25–120 词的英文原文片段，
+   而不是"第几条证据"这种弱引用。
+3. **把校验规则写进提示词，再由服务端独立复核**：例如"引文必须来自本轮证据块"既写进提示词，
+   也在 `verify_claims` 里按证据框强制判定（§3.1）。
+4. **每条提示词都要写明失败时怎么办**：返回空数组、退回原文、还是标 `degraded`，
+   都写在提示词与代码里，避免模型自由发挥出"看起来正常但其实是编的"输出。
+
+#### 2.4.4 调优记录：改了什么、前后差多少
+
+| 记录 | 改了什么 | 前后对比 |
+|---|---|---|
+| E-002 | 证据块从"截断 150 字符"改为不截断，并加截断容错（只认原文前缀） | supported 0/3 → **3/3**；反例 5/5 被拦 |
+| E-003 | 中文问题先由模型改写成 2–3 条英文检索式 | Hit@1 61.1% → 66.7%；Hit@3 61.1% → **94.4%** |
+| E-010 | 综述证据过滤：按 section 名或 `[n]` 标记 ≥6 次剔除参考文献表 | 112 条召回里原本 33 条（29%）是书目，改后引文来自正文 |
+| E-023 | 模型偶发吐两个 JSON 对象，改为取第一个完整对象 | 单测 420 → 437；Copilot 编号从 `[1][2][3][5][6]` 修正为连续 |
+| E-028 | 术语表与模型改写合并；每条术语单独出一条检索式改为"整串一条 + 头两词一条" | 仅术语表 88.9/94.4，仅模型 83.3/100，合并 88.9/**100**；单独出式会把 Hit@1 从 16 降到 13 |
+| E-005 | 版本摘要提示词明确忽略图表重排、编号位移、标点断词 | 6 条中文、端到端约 3 秒；0.1 温度下措辞仍会变 |
+| E-008 | 中英对照把"输出段数 = 输入段数"写成硬契约 | 10 段约 2.2 秒；段数不符标 `degraded` |
+| E-025 | 24 题人工标注用于端到端核验 | 引用 53/53、拒答 9/9、反向对照 12/12；同题两次引用条数 50–54 浮动 |
+| E-034 | 上游长尾（一次 101.8 秒）不改重试，改为界面 20 秒后提示「仍在生成」 | 三次请求 7.6 / 9.7 / 7.8 秒，均 200、无重试 |
+| E-038 | 划词翻译与跨文献对比的时延与降级口径 | 划词 150 字符 1109 ms；跨文献 2 篇 3.3–5.0 秒、3 篇 6.9 秒 |
+
+两条边界如实说明：**没有做过以温度为自变量的对照实验**（只有 E-005 记录 0.1 下仍会变化）；
+**LLM 客户端没有重试**，只有 180 秒与 60 秒两档超时，上游长尾靠界面提示兜住。
+
+#### 2.4.5 仍存在的 Prompt 风险
+
+| 风险 | 现状 |
+|---|---|
+| 只验"引用存在"，不验"引用支撑结论" | 模型可以用真实但无关的原文支撑错误结论；对策是限定证据块 + `weak` 状态 + 人工确认 |
+| 一条结论的多条引用中，未命中的会被忽略 | 只要有一条命中且全部命中项逐字，仍判 `supported`；被忽略的条数写进 `reason` |
+| 流式 token 未经校验就上屏 | 校验在流结束后才跑；前端收到 `error` 时明确丢弃已流出的内容 |
+| 部分约束只写在提示词里，服务端不校验 | 引文词数、综述 `why` 非空、拓扑节点数上限等，靠模型自觉 |
+| 综述的 open/solved 判断依赖关键词 | 只认 `solved` / `已解决` / `closed`，其余归为 `open` |
+| Agent 计划解析失败时未置 `degraded` | 返回空计划，界面可能不显示降级标记（已知缺陷） |
 
 ---
 
