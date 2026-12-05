@@ -44,36 +44,36 @@
 <div class="row l3"><span class="t">4.4 评测方法本身的一个教训</span><span class="p">11</span></div>
 <div class="row l3"><span class="t">4.5 划词翻译：只翻选中的那一句</span><span class="p">11</span></div>
 <div class="row l3"><span class="t">4.6 长文档：章节粗筛 → 块级检索</span><span class="p">11</span></div>
-<div class="row"><span class="t">5. 关键技术三：多模态解析</span><span class="p">11</span></div>
-<div class="row l3"><span class="t">5.1 扫描件：无文字层 PDF</span><span class="p">11</span></div>
-<div class="row l3"><span class="t">5.2 表格：把版面还原成行×列</span><span class="p">12</span></div>
+<div class="row"><span class="t">5. 关键技术三：多模态解析</span><span class="p">12</span></div>
+<div class="row l3"><span class="t">5.1 扫描件：无文字层 PDF</span><span class="p">12</span></div>
+<div class="row l3"><span class="t">5.2 表格：把版面还原成行×列</span><span class="p">13</span></div>
 <div class="row l3"><span class="t">5.3 插图</span><span class="p">13</span></div>
 <div class="row l3"><span class="t">5.4 章节标题：字号门槛是量出来的</span><span class="p">14</span></div>
-<div class="row l3"><span class="t">5.5 图文互链：正文的「Figure 9」与图注卡片之间</span><span class="p">14</span></div>
+<div class="row l3"><span class="t">5.5 图文互链：正文的「Figure 9」与图注卡片之间</span><span class="p">15</span></div>
 <div class="row l3"><span class="t">5.6 作者与机构：只认版面，认不出就留空</span><span class="p">15</span></div>
-<div class="row l3"><span class="t">5.7 公式：只认作者写了编号的那些</span><span class="p">16</span></div>
-<div class="row l3"><span class="t">5.8 CSV → 图：图注里的每个数字都要能核验</span><span class="p">18</span></div>
+<div class="row l3"><span class="t">5.7 公式：只认作者写了编号的那些</span><span class="p">17</span></div>
+<div class="row l3"><span class="t">5.8 CSV → 图：图注里的每个数字都要能核验</span><span class="p">19</span></div>
 <div class="row l3"><span class="t">5.9 架构拓扑图：模型只出结构，脚本由结构渲染</span><span class="p">19</span></div>
-<div class="row"><span class="t">6. 关键技术四：Agent 编排</span><span class="p">19</span></div>
-<div class="row l3"><span class="t">6.1 结构</span><span class="p">19</span></div>
-<div class="row l3"><span class="t">6.2 为什么不用框架</span><span class="p">19</span></div>
-<div class="row"><span class="t">7. 关键技术五：版本感知与引用图谱</span><span class="p">20</span></div>
-<div class="row l3"><span class="t">7.1 版本判定靠标定，不靠直觉</span><span class="p">20</span></div>
+<div class="row"><span class="t">6. 关键技术四：Agent 编排</span><span class="p">20</span></div>
+<div class="row l3"><span class="t">6.1 结构</span><span class="p">20</span></div>
+<div class="row l3"><span class="t">6.2 为什么不用框架</span><span class="p">20</span></div>
+<div class="row"><span class="t">7. 关键技术五：版本感知与引用图谱</span><span class="p">21</span></div>
+<div class="row l3"><span class="t">7.1 版本判定靠标定，不靠直觉</span><span class="p">21</span></div>
 <div class="row l3"><span class="t">7.2 引用识别与 PageRank</span><span class="p">21</span></div>
-<div class="row l3"><span class="t">7.3 引用含金量：库外的被引次数</span><span class="p">21</span></div>
-<div class="row l3"><span class="t">7.4 arXiv 定期追踪：记录已见内容才构成追踪</span><span class="p">22</span></div>
-<div class="row l3"><span class="t">7.5 推荐排序：相关性为主，口味只加一成</span><span class="p">23</span></div>
-<div class="row"><span class="t">8. 测试与部署</span><span class="p">25</span></div>
-<div class="row l3"><span class="t">8.1 测试与质量</span><span class="p">25</span></div>
-<div class="row l3"><span class="t">8.2 降级策略</span><span class="p">25</span></div>
-<div class="row l3"><span class="t">8.2.1 限流：宽到演示碰不到，窄到滥用撞墙</span><span class="p">25</span></div>
-<div class="row l3"><span class="t">8.3 部署（2026-11-07 实测）</span><span class="p">26</span></div>
-<div class="row"><span class="t">9. 评测汇总</span><span class="p">27</span></div>
-<div class="row"><span class="t">10. 可复现</span><span class="p">28</span></div>
-<div class="row"><span class="t">11. 创新点说明</span><span class="p">28</span></div>
-<div class="row l3"><span class="t">11.1 技术创新点</span><span class="p">28</span></div>
+<div class="row l3"><span class="t">7.3 引用含金量：库外的被引次数</span><span class="p">22</span></div>
+<div class="row l3"><span class="t">7.4 arXiv 定期追踪：记录已见内容才构成追踪</span><span class="p">23</span></div>
+<div class="row l3"><span class="t">7.5 推荐排序：相关性为主，口味只加一成</span><span class="p">24</span></div>
+<div class="row"><span class="t">8. 测试与部署</span><span class="p">26</span></div>
+<div class="row l3"><span class="t">8.1 测试与质量</span><span class="p">26</span></div>
+<div class="row l3"><span class="t">8.2 降级策略</span><span class="p">26</span></div>
+<div class="row l3"><span class="t">8.2.1 限流：宽到演示碰不到，窄到滥用撞墙</span><span class="p">26</span></div>
+<div class="row l3"><span class="t">8.3 部署（2026-11-07 实测）</span><span class="p">27</span></div>
+<div class="row"><span class="t">9. 评测汇总</span><span class="p">28</span></div>
+<div class="row"><span class="t">10. 可复现</span><span class="p">29</span></div>
+<div class="row"><span class="t">11. 创新点说明</span><span class="p">29</span></div>
+<div class="row l3"><span class="t">11.1 技术创新点</span><span class="p">29</span></div>
 <div class="row l3"><span class="t">11.2 应用创新点</span><span class="p">29</span></div>
-<div class="row"><span class="t">12. 总结与展望</span><span class="p">29</span></div>
+<div class="row"><span class="t">12. 总结与展望</span><span class="p">30</span></div>
 <div class="row"><span class="t">附录 A：主要接口</span><span class="p">30</span></div>
 <div class="row"><span class="t">附录 B：目录结构（节选）</span><span class="p">30</span></div>
 </div>
@@ -278,6 +278,8 @@ AI 在这个项目里出现两次，性质完全不同：**开发期**是写代�
    这一条由服务端强制执行：校验时把引用的落点（中心点）与本轮证据块的框逐个比对，
    落在框外的引用不计入命中，并写进 reason（`evidence` 参数）。
    单测覆盖跨页、同页框外、部分忽略三种情形（`tests/test_citation_evidence.py`）。
+   引文还要过一道**字符级复核**：词元级命中后再比字符相似度，低于 0.95 的整条不采信 ——
+   模型把 `R^d` 写成 `Rd`、连字符去掉时，词元流一样、字面不一样（E-067）。
 4. 输出必须是指定 JSON：`{"claims": [{"text": ..., "quotes": [...]}]}`，解析失败即视为无结论。
 
 **校验侧的三级匹配**（`app/guardrails/citation.py`）：
@@ -829,6 +831,12 @@ label 过长截断。丢掉一条边不会让图变成谎言，画一条指向�
   引用图谱、基石论文（库内 PageRank）、文献清单、扫描件诊断、表格查询；
 - **参数校验**：每个工具一张 Pydantic 模型，工具名或参数不合规**拒绝执行**并回填错误给模型；
 - **步数上限**：规划最多 8 步、执行最多 12 步，防止在某个循环里出不来；
+- **计划内并行**：互不依赖的步骤可并发执行。相邻、同名、参数不同且只读的步骤由服务端
+  自动归组（实测模型不会主动标注），并发上限 4；结果顺序与轨迹编号仍按计划顺序；
+- **原生工具调用**：`AGENT_NATIVE_TOOLS=1` 时改用模型原生的 `tools` 参数，收尾也做成工具；
+  两条协议共用同一套参数校验，网关不支持时自动回退提示词协议；
+- **证据契约**：任务里出现「依据 / 原文 / 证据」时，服务端要求收尾必须带可解析的证据块；
+  模型空手时提醒一次，仍空手则由服务端补一次库内检索取证，这一步照常出现在轨迹里；
 - 每一步的执行轨迹（工具名、参数、耗时、返回摘要）都渲染在界面上 —— 编排过程可见。
 
 ![Agent 执行](img/fig8-agent.png)
@@ -1104,6 +1112,9 @@ Docker 两阶段构建，容器内以 `appuser`（uid 10001）非 root 运行，
 | 维度 | 指标 | 结果 |
 |---|---|---|
 | 检索（18 题） | Hit@1 / Hit@3 | 88.9% / **100%**（纯词法 + 扩展 + RRF + 单复数归并 + 术语表） |
+| **问答端到端（40 题）** | 引用准确率 / 拒答 | 94–95 / 95–96（**98.9%–100%**，回 PDF 独立核验）；该拒的 17 题拒住 16–17 |
+| **Agent 任务级（10 题）** | 任务成功率 | **10 / 10**（两轮一致）：基石论文、单篇溯源、多文档取证、版本感知、扫描件、表格数值、外部 API、跨文献归纳、2 个拒答反例 |
+| **长文档多跳（6 题）** | 两处证据都召回 | 5–6 / 6：跨章节问题先抽章号，再按章分别取证（单轮检索只能覆盖一处，实测 k 加到 20 也一样） |
 | 跨语言（离线） | 不调模型时的中文召回 | 开发集 Hit@1 88.9% / Hit@3 94.4%；留出集 12/13 = 92.3% |
 | 跨语言（融合） | 线上默认口径 | 开发集 Hit@1 88.9% / Hit@3 100%；留出集 13/13 = 100% |
 | 溯源校验 | 三态分布可解释 | 逐字命中 / 模糊 / 拦截，拦截原因逐条可见 |
@@ -1229,19 +1240,11 @@ uv run python scripts/eval_ocr.py 5 72
 ## 附录 B：目录结构（节选）
 
 ```
-apps/api/app/
-  api/          FastAPI 路由与 schema
-  tracking.py   arXiv 订阅：已见集合、基线规则、定时器（app/ 根下）
-  parsing/      chunker.py（结构感知切块）、scan.py（OCR）、visuals.py（表格/插图）
-                formulas.py（带编号的公式块）
-  retrieval/    bm25.py、dense.py（可选 ONNX）、rrf 融合
-  rag/          answer.py（溯源问答）、query.py（检索式扩展）、copilot.py、review.py
-                works.py（同一篇多版本只占一格）、evidence.py（哪些块不能当证据）
-  guardrails/   citation.py（三级匹配校验）
-  agent/        planner.py（两阶段规划）、registry.py（10 个工具）
-  analysis/     chart.py（手写 SVG 出图）
-apps/web/       index.html（单文件前端）、logo.svg、logo-lockup.svg
-docs/           EXPERIMENTS.md（40 条实验）、PLAN.md、TECH.md、DEPLOY.md、VIDEO.md
-scripts/        eval_qa.py + eval_questions.json（端到端评测：引用准确率 / 拒答正确率）
-                measure_crosslinks.py（图文互链覆盖率：多少张卡片在正文里真的被提到）
+apps/api/app/   api/ 路由与 schema · parsing/ 切块与版面还原 · retrieval/ 检索
+                rag/ 生成与校验 · guardrails/ 引用校验 · agent/ 规划与工具
+                analysis/ 出图与拓扑
+apps/web/       index.html 单文件前端（vendor/katex 离线公式排版）
+docs/           EXPERIMENTS.md（67 条实验）· PLAN · TECH · DEPLOY · VIDEO
+scripts/        eval_qa.py（40 题问答）· eval_agent.py（10 题 Agent）
+                eval_multihop.py（6 题多跳）· eval_retrieval.py（18 题检索）
 ```
