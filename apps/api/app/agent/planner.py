@@ -286,7 +286,12 @@ def plan_task(
         "请给出执行计划。"
     )
     try:
-        raw = call(user, system=PLAN_SYSTEM_PROMPT, temperature=0.0)
+        # 角色路由选中的专才，会把它的职责一句话附在系统提示词后面：
+        # 工具集已经裁过，提示词里再说一遍任务边界，模型选错工具的概率更低。
+        system = PLAN_SYSTEM_PROMPT
+        if role is not None and role.hint:
+            system = f"{system}{chr(10)}{chr(10)}当前角色：{role.title}。{role.hint}"
+        raw = call(user, system=system, temperature=0.0)
     except Exception as exc:  # noqa: BLE001 —— 任何模型侧失败都走降级
         reason = _one_line(exc)
         return Plan(

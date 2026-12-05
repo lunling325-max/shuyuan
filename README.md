@@ -265,6 +265,7 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 | [`docs/TECH.md`](docs/TECH.md) | 技术文档正文：架构、五个关键技术、评测、局限性；含 16 张图（15 张实机截图 + 1 张系统架构图）与创新点说明（PDF 28 页，`build/技术文档.pdf`） |
 | [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) | 60 篇实验记录（E-001–E-060），每条带实测数字 |
 | [`docs/PLAN.md`](docs/PLAN.md) | 设计与取舍记录：原计划砍掉了什么、为什么 |
+| [`docs/PROMPT-AUDIT.md`](docs/PROMPT-AUDIT.md) | **Prompt 审计记录**：13 份系统提示词的调用点、温度、输出契约、服务端校验与降级路径，附 11 条带前后数字的调优记录与 6 条现存风险 |
 | [`docs/DEFENSE.md`](docs/DEFENSE.md) | **答辩问答准备**：十二个会被问到的问题，每题给一句话答案 + 追问准备 + 数字出处，另附三个"不要答"的坑 |
 | [`docs/ACCEPTANCE-RUN-2026-11-16.md`](docs/ACCEPTANCE-RUN-2026-11-16.md) | **线上验收记录**：在真实部署上按清单执行一遍的原始证据（含复现命令与已知局限） |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | **五分钟验收清单**：点击位置 → 预期结果 → 结果缺失时的含义（给评审或临时接手的人） |
