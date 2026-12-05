@@ -3087,6 +3087,25 @@ svg{width:100%;height:auto;display:block}
 
   /** 公式的 LaTeX：模型按需识别（单条约一秒），结果落盘缓存。
       没装模型时这里只出现一句说明，不留一个点了没反应的按钮。 */
+  /** 结论正文里的行内公式：把 $...$ / \(...\) 交给 KaTeX，其余原样显示。
+   *  为什么不用全局自动渲染：结论里常有 "a $5 note" 这类非公式美元符号，
+   *  只认成对且内部不跨行、长度有限的片段，误渲染的概率最低。 */
+  function richText(text) {
+    const box = el('span');
+    const src = String(text || '');
+    const re = /\$([^$]{1,120})\$|\\\(([^)]{1,120}?)\\\)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(src))) {
+      if (m.index > last) box.append(document.createTextNode(src.slice(last, m.index)));
+      const tex = (m[1] || m[2] || '').trim();
+      box.append(renderMath(tex));
+      last = m.index + m[0].length;
+    }
+    if (last < src.length) box.append(document.createTextNode(src.slice(last)));
+    return box;
+  }
+
   /** 把 LaTeX 排成公式。KaTeX 没加载好、或这段 LaTeX 编不过，就显示原文。 */
   function renderMath(tex) {
     const box = el('span', { class: 'math' });
@@ -3379,11 +3398,11 @@ svg{width:100%;height:auto;display:block}
       if (c.status === 'unsupported') {
         // 被拦下的结论也展示 —— 这是抗幻觉在工作的证据，藏起来等于白做
         block.append(
-          el('p', { style: 'margin:0 0 6px;color:var(--ink-3);text-decoration:line-through' }, c.text),
+          el('p', { style: 'margin:0 0 6px;color:var(--ink-3);text-decoration:line-through' }, richText(c.text)),
           el('div', { class: 'note', style: 'margin:0' }, `已拦截：${c.reason}`),
         );
       } else {
-        block.append(el('p', { style: 'margin:0 0 var(--sp-2)' }, c.text));
+        block.append(el('p', { style: 'margin:0 0 var(--sp-2)' }, richText(c.text)));
         if (c.status === 'weak') {
           block.append(el('div', { class: 'note', style: 'margin:0 0 6px' },
             '模糊命中，原文需人工确认'));
@@ -3525,11 +3544,11 @@ svg{width:100%;height:auto;display:block}
       const block = el('div', { class: 'a' });
       if (c.status === 'unsupported') {
         block.append(
-          el('p', { style: 'margin:0 0 6px;color:var(--ink-3);text-decoration:line-through' }, c.text),
+          el('p', { style: 'margin:0 0 6px;color:var(--ink-3);text-decoration:line-through' }, richText(c.text)),
           el('div', { class: 'note', style: 'margin:0' }, `已拦截：${c.reason}`),
         );
       } else {
-        block.append(el('p', { style: 'margin:0 0 var(--sp-2)' }, c.text));
+        block.append(el('p', { style: 'margin:0 0 var(--sp-2)' }, richText(c.text)));
         if (c.status === 'weak') {
           block.append(el('div', { class: 'note', style: 'margin:0 0 6px' }, '模糊命中，原文需人工确认'));
         }

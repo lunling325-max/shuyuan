@@ -72,7 +72,7 @@ from app.rag.answer import answer_question
 from app.bibtex import to_bibtex
 from app.rag.bilingual import translate_chunk
 from app.rag.copilot import build_outline
-from app.rag.query import expand_query, retrieve
+from app.rag.query import expand_query, retrieve, looks_relational
 from app.retrieval.bm25 import Hit
 from app.retrieval.dense_switch import dense_for
 from app.versioning import Relation, classify, diff_versions, jaccard
@@ -568,6 +568,7 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
         req.question, retriever=paper.bm25, k=req.k, expand=req.expand,
         queries=queries, trace=trace, dense=dense_for(paper),
         hint_chapters=_chapters_in(req.question),
+        relational=looks_relational(req.question),
     )
     candidate_chunks = trace.get("candidates", 0) if trace.get("narrowed") else 0
 

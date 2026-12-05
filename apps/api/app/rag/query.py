@@ -14,10 +14,13 @@ BM25 把中文切成 0 个 token，一条都召回不了 —— 词法通道对�
 
 from __future__ import annotations
 
+import re
+
 import os
 
 from app.rag.glossary import expand_offline
-from app.retrieval.bm25 import Hit, reciprocal_rank_fusion
+from app.parsing.text_index import split_tokens
+from app.retrieval.bm25 import Hit, reciprocal_rank_fusion, stem
 
 EXPAND_SYSTEM = """You turn a research question into search queries for a keyword (BM25) index of an English paper.
 
@@ -118,6 +121,60 @@ def _section_top_k() -> int:
     return max(1, min(value, 20))
 
 
+# 关系型问法：这类问题的答案常分布在两处（"针对哪类误差""相比有什么区别"）。
+# 题面里不一定写章号，所以由服务端按首轮检索到的章节反推"另一处在哪"。
+MULTIHOP_AUTO_ENV = "MULTIHOP_AUTO"
+
+RELATIONAL_HINTS = (
+    "针对", "相比", "区别", "差异", "各自", "分别", "为什么", "影响",
+    "关系", "如何配合", "对比", "versus", "vs.",
+)
+
+
+def looks_relational(question: str) -> bool:
+    text = (question or "").lower()
+    return any(h in text for h in RELATIONAL_HINTS)
+
+
+def _chapter_of(section: str) -> int | None:
+    m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", section or "")
+    return int(m.group(1)) if m else None
+
+
+def _chapters_by_title(sections, queries: list[str], covered: set[int]) -> set[int] | None:
+    """按**章节标题与检索词的重合度**挑章，避开已经覆盖的章号。
+
+    为什么不用"打分前两名"：实测那样会把 19/20 章（伦理、展望）这类泛化度高的章节
+    选进来，把真正需要的章挤掉。标题是章节主题的最强信号，用它选章更稳。
+    """
+    terms: set[str] = set()
+    for q in queries:
+        terms.update(stem(t) for t in split_tokens(q))
+    terms.discard("")
+    if not terms:
+        return None
+
+    best: list[tuple[float, int]] = []
+    for name in sections.names:
+        m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", name or "")
+        if not m:
+            continue
+        num = int(m.group(1))
+        if num in covered:
+            continue
+        title_terms = {stem(t) for t in split_tokens(name)}
+        hits = len(terms & title_terms)
+        if hits:
+            best.append((hits, num))
+
+    if not best:
+        return None
+    best.sort(key=lambda x: (-x[0], x[1]))
+    top = best[0][0]
+    picked = {num for hits, num in best if hits == top}
+    return picked or None
+
+
 def _hinted_hits(
     retriever, sections, queries: list[str], chapters: set[int], k: int
 ) -> list[Hit]:
@@ -216,6 +273,7 @@ def retrieve(
     rerank_alpha: float = 1.0,
     rerank_terms: int = 1,
     hint_chapters: set[int] | None = None,
+    relational: bool = False,
 ) -> list[Hit]:
     """多路召回 + RRF。词法通道与向量通道并行，各查每一条检索式。
 
@@ -246,6 +304,16 @@ def retrieve(
         if sections is not None:
             corpus = len(retriever.chunks)
             candidates = sections.candidates(queries, top_sections=_section_top_k())
+            span = hint_chapters
+            # 题面没写章号时的自动反推**默认关闭**：实测不稳定 —— 按打分名次选章会把
+            # 19/20 章（伦理、展望）选进来，按标题词面选章又把 6/7 章一起丢掉。
+            # 结论：显式章号（题面写了"第 N 章"）才可依赖；自动反推留作可选，
+            # 见 MULTIHOP_AUTO_ENV。详见 EXPERIMENTS.md E-068。
+            relative_span = bool(
+                relational
+                and not span
+                and os.environ.get(MULTIHOP_AUTO_ENV, "").strip().lower() in {"1", "true", "on"}
+            )
             if hint_chapters:
                 # 问题点名了章节：把这些章整章并进候选，再走后面的块级检索。
                 extra = sections.positions_of_chapters(hint_chapters)
@@ -258,9 +326,17 @@ def retrieve(
                     if hits:
                         narrowed.append(hits)
                 fused_narrow = reciprocal_rank_fusion(narrowed, limit=k) if narrowed else []
-                if hint_chapters and sections is not None:
-                    # 点名的章各取几块，插到常规结果前面：跨章节问题两处证据都要在
-                    hinted = _hinted_hits(retriever, sections, queries, hint_chapters, k)
+                extra_span = span
+                if relative_span:
+                    # 关系型问法没写章号：首轮结果覆盖了哪几章，就去标题最贴题的
+                    # 其他章补一次取证，避免"只答一半"。
+                    covered = {c for c in (_chapter_of(h.chunk.section) for h in fused_narrow) if c}
+                    extra_span = _chapters_by_title(sections, queries, covered)
+                if extra_span and sections is not None:
+                    hinted = _hinted_hits(
+                        retriever, sections, queries, extra_span,
+                        k if not relative_span else max(2, k // 2),
+                    )
                     if hinted:
                         seen = {id(h.chunk) for h in hinted}
                         fused_narrow = (hinted + [h for h in fused_narrow if id(h.chunk) not in seen])[:k]
