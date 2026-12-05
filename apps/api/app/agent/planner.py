@@ -51,10 +51,11 @@ MAX_RUN_STEPS = 12
 # 并行组最多同时跑几步。工具里有联网请求与解析，开太多既吃带宽也难排查。
 MAX_PARALLEL_STEPS = 4
 
-# 原生工具调用开关。默认关闭：提示词协议已经稳定跑通并有一整套测试，
-# 换默认路径需要的回归验证成本大于收益。开启后若模型网关不支持 tools 参数，
-# 会自动回退到提示词协议。
+# 原生工具调用开关。**默认开启**：作为结构化 schema 发给模型，参数由服务端约束，
+# 比"让模型照着 JSON 格式输出"更稳。网关不支持 tools 参数时自动回退提示词协议，
+# 所以默认开启不会让任何环境不可用。需要走老协议时设 AGENT_NATIVE_TOOLS=0。
 NATIVE_TOOLS_ENV = "AGENT_NATIVE_TOOLS"
+_NATIVE_OFF = frozenset({"0", "false", "off", "no"})
 
 # 原生调用时把"收尾"也做成一个工具：模型的两种动作（继续调用 / 结束）
 # 就都走同一套 tool_calls，不必再让它额外输出一段 JSON。
@@ -87,7 +88,8 @@ FINISH_TOOL = {
 
 
 def native_tools_enabled() -> bool:
-    return os.environ.get(NATIVE_TOOLS_ENV, "").strip().lower() in {"1", "true", "on"}
+    """默认走原生 tools；显式设成 0/false/off/no 才回到提示词协议。"""
+    return os.environ.get(NATIVE_TOOLS_ENV, "").strip().lower() not in _NATIVE_OFF
 MAX_PREVIEW_CHARS = 280
 MAX_ANSWER_CHARS = 4000
 MAX_TASK_CHARS = 2000
@@ -274,6 +276,7 @@ def plan_task(
     if role is not None:
         tools = tools_for(role, tools)
     call = _resolve_llm(llm_call)
+    # 注入了自定义 llm_call（测试或替换实现）就只用它，不走原生路径
     limit = _clamp(max_steps, 1, MAX_RUN_STEPS)
 
     user = (
@@ -513,10 +516,13 @@ def _ask_decision(
     tools: ToolRegistry,
     call: Callable[..., dict],
     remaining: int,
+    *,
+    use_native: bool = True,
 ) -> tuple[object | None, str]:
-    # 原生命令行开关打开时先走 tools 协议；失败就退回提示词协议，
-    # 不让"网关不支持"变成整个 Agent 不可用。
-    if native_tools_enabled():
+    # 原生 tools 协议先走；失败就退回提示词协议，不让"网关不支持"变成整个 Agent 不可用。
+    # `use_native=False` 的场合：调用方注入了自定义 llm_call（测试或替换实现），
+    # 那时应当只用它 —— 否则注入的假函数会被绕过，测试与实际行为对不上。
+    if use_native and native_tools_enabled():
         raw, error = _ask_decision_native(task, trace, tools, remaining)
         if error == "":
             return raw, ""
@@ -707,6 +713,8 @@ def run_task(
         tools = tools_for(role, tools)
     limit = _clamp(max_steps, 1, MAX_RUN_STEPS)
     call = _resolve_llm(llm_call)
+    # 注入了自定义 llm_call（测试或替换实现）就只用它，不走原生 tools 路径
+    use_native = llm_call is None
 
     plan = plan_task(task, papers, llm_call=call, tools=tools, max_steps=limit)
     notes = list(plan.notes)
@@ -769,7 +777,8 @@ def run_task(
             continue
 
         raw, error = _ask_decision(
-            task, trace, tools, call, remaining=limit - executed
+            task, trace, tools, call, remaining=limit - executed,
+            use_native=use_native,
         )
         if error:
             degraded = True

@@ -271,11 +271,16 @@ def test_native_failure_falls_back_to_prompt_protocol(monkeypatch):
     assert "回退路径" in (decision.answer or "")
 
 
-def test_switch_is_off_by_default(monkeypatch):
+def test_switch_defaults_to_on_and_can_be_turned_off(monkeypatch):
+    """默认走原生 tools；显式设 0/false/off/no 才回到提示词协议。"""
     from app.agent import planner
 
     monkeypatch.delenv(planner.NATIVE_TOOLS_ENV, raising=False)
-    assert planner.native_tools_enabled() is False
+    assert planner.native_tools_enabled() is True, "默认应当是开启"
+
+    for value in ("0", "false", "off", "no", "FALSE"):
+        monkeypatch.setenv(planner.NATIVE_TOOLS_ENV, value)
+        assert planner.native_tools_enabled() is False, value
 
 
 # ------------------------------------------------------------ 角色路由

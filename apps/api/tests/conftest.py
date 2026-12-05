@@ -41,3 +41,15 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(
                 pytest.mark.skip(reason=f"缺少演示 PDF：{names}（放进 pdf/ 就能跑，见 README「快速开始」）")
             )
+
+
+@pytest.fixture(autouse=True)
+def _disable_native_tools_by_default(monkeypatch):
+    """测试里默认关掉原生工具调用路径。
+
+    为什么：原生路径会调用真实的 `chat_tools`（走 HTTP）。用例里通常 patch 的是
+    模块级的一两个函数，原生路径绕过了它们 —— 本机恰好配了密钥时会真的打到模型，
+    结果既不可复现，也把测试变成了慢速的联网测试。
+    需要覆盖原生路径的用例自己 `monkeypatch.setenv("AGENT_NATIVE_TOOLS", "1")`。
+    """
+    monkeypatch.setenv("AGENT_NATIVE_TOOLS", "0")
