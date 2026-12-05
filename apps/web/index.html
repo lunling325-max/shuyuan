@@ -4060,6 +4060,7 @@ svg{width:100%;height:auto;display:block}
       GRAPH.data = data;
       GRAPH.selected = null;
       renderGraph(data);
+      if (new URLSearchParams(location.search).get('perf') === '1') probeGraphPerf(data);
     } catch (err) {
       $('graph-summary').textContent = '建图失败';
       $('graph-canvas').replaceChildren(
@@ -4073,7 +4074,22 @@ svg{width:100%;height:auto;display:block}
   /* 布局坐标全部来自后端（归一化 0..1），前端只放缩不重算：
      换台机器打开、刷新、重进这一屏，节点位置必须一模一样。
      前端跑力导向的话，每次打开布局都变，读者会以为数据不稳。 */
+  /** 大图谱渲染耗时探针：仅在 ?perf=1 时运行一次。
+   *  单次渲染常 <1 毫秒，毫秒精度量不出来，所以连跑 20 次取平均。
+   *  这个数只表示"把节点与边铺进 DOM"的代价，不含网络与首屏。 */
+  let graphPerfDone = false;
+  function probeGraphPerf(g) {
+    if (graphPerfDone) return;
+    graphPerfDone = true;
+    const t = Date.now();
+    for (let i = 0; i < 20; i += 1) renderGraph(g, { silent: true });
+    const avg = ((Date.now() - t) / 20).toFixed(2);
+    document.body.dataset.graphPerf =
+      `nodes=${g.nodes.length} edges=${g.edges.length} avg20=${avg}ms`;
+  }
+
   function renderGraph(g) {
+    const t0 = Date.now();
     const W = 760, H = 560;
     // 坐标按**正方形**放缩：后端给的是 0..1 的方图坐标，
     // 直接乘 W/H 会把圆环拉成椭圆，一边挤一边空
@@ -4231,6 +4247,15 @@ svg{width:100%;height:auto;display:block}
     renderNarrative(g);
     renderEdgeTable(g);
     $('graph-notes').textContent = g.notes.join('；');
+
+    // 渲染耗时探针：只在 ?perf=1 时写进 document.title。
+    // 无头浏览器 --dump-dom 能把它读出来 —— 这是"大图谱渲染流畅度"唯一不靠肉眼的口径。
+    const ms = Date.now() - t0;
+    window.__graphPerf = { ms, nodes: g.nodes.length, edges: g.edges.length };
+    if (new URLSearchParams(location.search).get('perf') === '1') {
+      document.body.dataset.graphPerf =
+        `nodes=${g.nodes.length} edges=${g.edges.length} first=${ms}ms`;
+    }
   }
 
   function renderRankBars(g) {
