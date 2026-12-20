@@ -363,7 +363,6 @@ def _unique_names(names: Sequence[str]) -> list[str]:
 
 def _build_column(name: str, raw_values: list[str], notes: list[str]) -> Column:
     nonempty = [value.strip() for value in raw_values if value.strip()]
-    missing = len(raw_values) - len(nonempty)
 
     parsed = [(value, parse_number(value)) for value in nonempty]
     numeric_count = sum(1 for _value, number in parsed if number is not None)

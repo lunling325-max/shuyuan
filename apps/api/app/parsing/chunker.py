@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 import pymupdf
 
-from app.parsing.text_index import normalize, split_tokens
+from app.parsing.text_index import split_tokens
 
 # 预算：目标是 350 token 一块，硬上限 700。
 # 太小的块检索召回碎片化，太大的块把不相关信息一起喂给模型。

@@ -62,6 +62,17 @@ class AnswerOut(BaseModel):
     scanned: bool = False
 
 
+class CodeLinkOut(BaseModel):
+    url: str = Field(description="形如 https://github.com/owner/repo")
+    context: str = Field(default="", description="链接在正文中的上下文片段")
+    section: str = ""
+    page: int = 0
+    kind: str = Field(
+        default="unknown",
+        description="归属：author=作者公开代码；third_party=第三方基线或依赖；unknown=无法从上下文判断",
+    )
+
+
 class PaperOut(BaseModel):
     id: str
     filename: str
@@ -82,6 +93,10 @@ class PaperOut(BaseModel):
     # 认不出就是空列表：扫描件首页没有文本层，这里宁可留空也不猜。
     authors: list[str] = Field(default_factory=list, description="首页版面认出的作者")
     affiliations: list[str] = Field(default_factory=list, description="首页版面认出的机构")
+    code_links: list[CodeLinkOut] = Field(
+        default_factory=list,
+        description="正文里检出的公开代码仓库链接（已排除参考文献块）",
+    )
     # 只在"刚上传"的响应里填：和库里哪一篇撞了、有多像
     duplicate_of: str | None = None
     duplicate_title: str | None = None

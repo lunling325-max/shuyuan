@@ -19,21 +19,21 @@
  *   中文字体也由系统提供，不用配 CJK 宏包。
  */
 
-@page { size: A4; margin: 14mm 13mm; }
+@page { size: A4; margin: 10mm 10mm; }
 
 body {
   font-family: "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", system-ui, sans-serif;
-  font-size: 10pt; line-height: 1.43; color: #000; max-width: none;
+  font-size: 10pt; line-height: 1.35; color: #000; max-width: none;
 }
 
 /* pandoc 会把 --metadata title 渲染成一个大标题；文档本身已有 H1，藏掉避免重复 */
 header#title-block-header { display: none; }
 
 h1 { font-size: 20pt; text-align: center; border-bottom: 0; padding-bottom: 0; margin-top: 0; }
-h2 { font-size: 14pt; margin-top: 13pt; page-break-after: avoid; color: #000; }
-h3 { font-size: 11.5pt; margin-top: 12pt; page-break-after: avoid; }
+h2 { font-size: 14pt; margin-top: 10pt; page-break-after: avoid; color: #000; }
+h3 { font-size: 11.5pt; margin-top: 9pt; page-break-after: avoid; }
 
-table { border-collapse: collapse; width: 100%; font-size: 7.9pt; margin: 6pt 0; page-break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; font-size: 7.7pt; margin: 6pt 0; page-break-inside: avoid; }
 th, td { border: 1px solid #999; padding: 1.5px 4px; text-align: left; vertical-align: top; }
 th { background: #eee; font-weight: 700; }
 
@@ -52,7 +52,7 @@ blockquote {
 hr { border: 0; border-top: 1px solid #bbb; margin: 14pt 0; }
 
 /* 截图：整幅宽度、不跨页断开，图注紧跟图下方且不单独落到下一页 */
-img { max-width: 88%; height: auto; display: block; margin: 6pt auto 2pt; page-break-inside: avoid; }
+img { max-width: 84%; height: auto; display: block; margin: 6pt auto 2pt; page-break-inside: avoid; }
 img + em, p > em:only-child { display: block; font-size: 8.5pt; color: #333; margin: 0 0 10pt; }
 
 /* 目录：单列两栏对齐，不加任何框线；页码靠右 */

@@ -21,7 +21,16 @@ V7 = PDF_DIR / "1706.03762v7.pdf"
 BERT = PDF_DIR / "1810.04805_BERT.pdf"
 GPT3 = PDF_DIR / "2005.14165_GPT-3.pdf"
 GPT4 = PDF_DIR / "2303.08774_GPT-4.pdf"
-SCAN = PDF_DIR / "1706.03762v1_scan.pdf"
+def _scan_pdf() -> Path:
+    """官方用例里扫描件叫 v1_img.pdf，仓库历史沿用的文件名是 v1_scan.pdf；两种都认。"""
+    for name in ("1706.03762v1_scan.pdf", "1706.03762v1_img.pdf"):
+        path = PDF_DIR / name
+        if path.exists():
+            return path
+    return PDF_DIR / "1706.03762v1_scan.pdf"
+
+
+SCAN = _scan_pdf()
 BOOK = PDF_DIR / "UnderstandingDeepLearning_02_09_26_C.pdf"
 
 

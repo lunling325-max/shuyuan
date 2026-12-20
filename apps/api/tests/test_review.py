@@ -503,3 +503,43 @@ def test_reference_carries_version_so_quote_can_be_traced(monkeypatch):
     assert ref["paper_id"] == "p02"
     assert ref["version"] == 7
     assert ref["scanned"] is False
+
+
+def test_dedupe_future_merges_near_duplicate_ideas():
+    """同一方向换个说法写两遍：合并成一条，证据取并集，任一 open 即 open。"""
+    from app.rag.review import FutureIdea, _dedupe_future
+
+    ideas = [
+        FutureIdea(idea="探索长上下文稀疏注意力的高效实现", status="open", evidence=[1], why="长文本成本高"),
+        FutureIdea(idea="探索长上下文稀疏注意力的高效实现方法", status="solved", evidence=[2, 1], why="已有后续工作"),
+        FutureIdea(idea="研究低资源语言的分词器", status="open", evidence=[3]),
+    ]
+    out = _dedupe_future(ideas)
+    assert len(out) == 2
+    assert out[0].merged == 2
+    assert out[0].evidence == [1, 2]
+    assert out[0].status == "open"
+    assert "长文本成本高" in out[0].why and "已有后续工作" in out[0].why
+    assert out[1].merged == 1 and "低资源语言" in out[1].idea
+
+
+def test_dedupe_future_keeps_solved_only_when_every_copy_is_solved():
+    from app.rag.review import FutureIdea, _dedupe_future
+
+    ideas = [
+        FutureIdea(idea="统一长文本评测基准", status="solved", evidence=[1]),
+        FutureIdea(idea="统一长文本评测基准。", status="solved", evidence=[2]),
+    ]
+    out = _dedupe_future(ideas)
+    assert len(out) == 1 and out[0].status == "solved" and out[0].merged == 2
+
+
+def test_future_merged_count_is_exposed_by_api(client, monkeypatch):
+    future = [
+        {"idea": "探索长上下文稀疏注意力的高效实现", "status": "open", "evidence": [1], "why": "成本高"},
+        {"idea": "探索长上下文稀疏注意力的高效实现方法", "status": "open", "evidence": [1], "why": "算力受限"},
+    ]
+    monkeypatch.setattr("app.llm.client.chat_json", _fake_llm(VALID_SECTIONS, future))
+    body = client.post("/api/review", json={"topic": TOPIC}).json()
+    assert len(body["future"]) == 1
+    assert body["future"][0]["merged"] == 2

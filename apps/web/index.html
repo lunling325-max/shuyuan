@@ -460,6 +460,11 @@ mark{
 .abstract.open .body{-webkit-line-clamp:unset;overflow:visible}
 .abstract .more{flex:none;background:none;border:0;padding:0;cursor:pointer;
   color:var(--link);font:inherit}
+#paper-code{flex-wrap:wrap;align-items:center}
+#paper-code .chip{text-decoration:none}
+.codekind{font-size:var(--fs-xs);font-weight:600;opacity:.7;white-space:nowrap}
+#paper-code .codekind{margin-right:4px}
+.summ .codekind{flex:none}
 
 .evrow{display:flex;gap:8px;align-items:baseline}
 .evrow a{flex:1;min-width:0}
@@ -817,6 +822,8 @@ svg{width:100%;height:auto;display:block}
     <button class="btn primary" id="upload-btn">＋ 上传 PDF</button>
     <input type="file" id="upload-input" accept="application/pdf,.pdf" multiple hidden>
     <input class="search" type="search" aria-label="搜索文献标题或文件名" placeholder="搜索标题或文件名…">
+    <button class="src" type="button" id="lib-code-only" aria-pressed="false"
+            title="只显示正文检出 GitHub 代码仓库的文献">仅有代码</button>
     <div class="spacer"></div>
     <button class="btn" id="refresh-btn">刷新</button>
   </div>
@@ -868,6 +875,8 @@ svg{width:100%;height:auto;display:block}
       <div class="sub writers" id="paper-writers"></div>
       <!-- 摘要：模块一要求"细粒度抽取并结构化呈现"，此前只在章节树里出现过 -->
       <div class="abstract" id="paper-abstract" hidden></div>
+      <!-- 代码复现：正文里检出的公开代码仓库，没有就整行不出现 -->
+      <div class="abstract" id="paper-code" hidden></div>
       <div class="page" id="page-body">
         <span class="pgmark" id="page-mark">—</span>
         <h4 id="page-title">请先在文献库选择一篇论文</h4>
@@ -1445,15 +1454,18 @@ svg{width:100%;height:auto;display:block}
   const emptyRow = document.getElementById('empty-row');
   const search = document.querySelector('#view-library input[type="search"]');
   if (!rows || !emptyRow || !search) return;
+  const codeOnly = document.getElementById('lib-code-only');
 
   // 行是动态渲染的（数据来自后端），所以每次都要重新查，不能在加载时抓一次
   const dataRows = () => [...rows.querySelectorAll('tr')].filter(r => r !== emptyRow);
 
   function applyFilter() {
     const q = search.value.trim().toLowerCase();
+    const onlyCode = !!(codeOnly && codeOnly.getAttribute('aria-pressed') === 'true');
     let shown = 0;
     dataRows().forEach(r => {
-      const hit = !q || r.textContent.toLowerCase().includes(q);
+      const hit = (!q || r.textContent.toLowerCase().includes(q))
+        && (!onlyCode || r.dataset.hasCode === '1');
       r.hidden = !hit;
       if (hit) shown++;
     });
@@ -1461,6 +1473,13 @@ svg{width:100%;height:auto;display:block}
   }
   search.addEventListener('input', applyFilter);
   search.addEventListener('search', applyFilter);   // 点 input 自带的小叉
+  if (codeOnly) {
+    codeOnly.addEventListener('click', () => {
+      const on = codeOnly.getAttribute('aria-pressed') === 'true';
+      codeOnly.setAttribute('aria-pressed', String(!on));
+      applyFilter();
+    });
+  }
 
   function cellValue(row, col) {
     const raw = row.children[col].textContent.replace(/,/g, '').trim();
@@ -1782,9 +1801,14 @@ svg{width:100%;height:auto;display:block}
           : paperDateLong(p),
       ].filter(Boolean).join(' · ');
       const versions = groups.get(pairKey(p)) || 1;
+      // 旧数据可能没有 code_links 字段；非数组一律当空处理
+      const codeLinks = Array.isArray(p.code_links) ? p.code_links : [];
+      const hasCode = codeLinks.length > 0;
+      const codeUrls = codeLinks.map((c) => c && c.url).filter(Boolean);
       // 点一行 = 打开这篇**并**切到阅读器。只 openPaper 不切视图的话，
       // 数据换了页却没换，看着像"点了没反应"。
-      const tr = el('tr', { on: { click: () => openInReader(p.id) }, style: 'cursor:pointer' },
+      const tr = el('tr', { 'data-has-code': hasCode ? '1' : '0',
+        on: { click: () => openInReader(p.id) }, style: 'cursor:pointer' },
         el('td', {},
           // 整行是 div/tr 层面的点击，键盘走不进来。标题本身做成一个真按钮：
           // 行仍可点，键盘 Tab 停在标题上按 Enter 也能打开，语义还是表格行。
@@ -1795,6 +1819,10 @@ svg{width:100%;height:auto;display:block}
           }, el('b', {}, p.title)),
           versions > 1 ? el('span', { class: 'chip', style: 'margin-left:8px' },
             `同一篇 ${versions} 个版本`) : null,
+          hasCode ? el('span', {
+            class: 'chip', style: 'margin-left:8px',
+            title: codeUrls.length ? codeUrls.join('\n') : '正文检出公开代码仓库',
+          }, '有代码') : null,
           el('div', { class: 'note', style: 'margin:2px 0 0' }, meta)),
         el('td', { class: 'mono' }, String(p.pages)),
         el('td', { class: 'mono' }, String(p.chunks)),
@@ -1855,8 +1883,12 @@ svg{width:100%;height:auto;display:block}
       .sort((a, b) => b.length - a.length);
     if (pairs.length) {
       const g = pairs[0];
-      // 组内按 arXiv 版本号排，取不到版本号再退回时间顺序
-      const byVer = [...g].sort((a, b) => (a.arxiv_version || 0) - (b.arxiv_version || 0));
+      // 组内按 arXiv 版本号排，取不到版本号再退回时间顺序。
+      // 同一版本号既有扫描件又有文字层（v1 两份）时，默认对比的旧版取文字层：
+      // 扫描件的 OCR 误差会被逐句对齐算成几十处「改动」，默认对默认对比就是一屏噪声。
+      const byVer = [...g].sort((a, b) =>
+        ((a.arxiv_version || 0) - (b.arxiv_version || 0))
+        || ((a.scanned ? 1 : 0) - (b.scanned ? 1 : 0)));
       const hasVer = byVer.some((p) => p.arxiv_version);
       const order = hasVer ? byVer : g;
       return { oldId: order[0].id, newId: order[order.length - 1].id, same: true };
@@ -1883,7 +1915,10 @@ svg{width:100%;height:auto;display:block}
     }
     const when = (p) => Date.parse(p.created_at || p.uploaded_at) || Infinity;
     const byVersion = (a, b) => {
-      if (a.arxiv_version && b.arxiv_version) return a.arxiv_version - b.arxiv_version;
+      if (a.arxiv_version && b.arxiv_version) {
+        return (a.arxiv_version - b.arxiv_version)
+          || ((a.scanned ? 1 : 0) - (b.scanned ? 1 : 0));
+      }
       return (a.created_at || a.uploaded_at).localeCompare(b.created_at || b.uploaded_at);
     };
     return [...groups.values()]
@@ -1972,6 +2007,37 @@ svg{width:100%;height:auto;display:block}
           e.currentTarget.textContent = box.classList.contains('open') ? '收起' : '展开';
         } } }, '展开'),
     );
+  }
+
+  /** 代码仓库归属标签：后端没给 kind 或给了未知值一律当 unknown，不显示标签。 */
+  const CODE_KIND_TAG = { author: '作者代码', third_party: '第三方' };
+  function codeKindTag(c) {
+    const kind = c && typeof c.kind === 'string' ? c.kind : 'unknown';
+    return CODE_KIND_TAG[kind] || '';
+  }
+
+  /** 代码复现：正文里检出的公开代码仓库（后端已排除参考文献块）。没有就不占位。 */
+  function renderCodeLinks(p) {
+    const box = $('paper-code');
+    if (!box) return;
+    const links = (p && p.code_links) || [];
+    box.hidden = !links.length;
+    box.replaceChildren();
+    if (!links.length) return;
+    box.append(el('span', { class: 'lbl' }, '代码仓库'));
+    // 悬停提示最多 80 个字符，超出用省略号；链接地址本身保持完整
+    const clipTitle = (text, limit = 80) =>
+      (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
+    links.forEach((c) => {
+      if (!c || !c.url) return;
+      const label = c.url.replace(/^https?:\/\//, '');
+      const tag = codeKindTag(c);
+      const context = clipTitle(c.context || c.url);
+      box.append(el('a', {
+        href: c.url, target: '_blank', rel: 'noopener noreferrer',
+        class: 'chip', title: tag ? `${tag} · ${context}` : context,
+      }, tag ? el('span', { class: 'codekind' }, tag) : null, label));
+    });
   }
 
   function writerBlock(p) {
@@ -2208,6 +2274,47 @@ svg{width:100%;height:auto;display:block}
     body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3)' },
       `${d.changes.length} 处改动 · 新增 ${s.insert} · 删除 ${s.delete} · 改写 ${s.replace}`
       + ` · 已忽略 ${s.trivial_dropped} 处措辞微调`));
+
+    // 代码复现：正文里检出的 GitHub 仓库。两版都有就把增删标出来，只有一侧有也照实列。
+    const oldCode = (d.old && d.old.code_links) || [];
+    const newCode = (d.new && d.new.code_links) || [];
+    if (oldCode.length || newCode.length) {
+      const key = (c) => c.url.toLowerCase();
+      const oldKeys = new Set(oldCode.map(key)), newKeys = new Set(newCode.map(key));
+      const added = newCode.filter((c) => !oldKeys.has(key(c)));
+      const removed = oldCode.filter((c) => !newKeys.has(key(c)));
+      const same = newCode.filter((c) => oldKeys.has(key(c)));
+      const repoLink = (c) => {
+        const tag = codeKindTag(c);
+        const context = (c && c.context) || c.url;
+        return el('a', {
+          href: c.url, target: '_blank', rel: 'noopener noreferrer',
+          title: tag ? `${tag} · ${context}` : context,
+        }, c.url.replace(/^https?:\/\//, ''));
+      };
+      const kindTag = (c) => {
+        const tag = codeKindTag(c);
+        return tag ? el('span', { class: 'codekind' }, tag) : null;
+      };
+      const row = (label, cls, c) => {
+        const tag = kindTag(c);
+        return el('li', {}, el('span', { class: cls }, label), ' ',
+          ...(tag ? [tag, ' '] : []), repoLink(c));
+      };
+      const rows = [
+        ...added.map((c) => row('新增', 'kind added', c)),
+        ...removed.map((c) => row('移除', 'kind removed', c)),
+        ...same.map((c) => row('两版相同', 'kind', c)),
+      ];
+      body.append(el('h6', {}, '代码复现'));
+      body.append(el('p', { class: 'note', style: 'margin:0 0 6px' },
+        `旧版检出 ${oldCode.length} 个仓库 · 新版检出 ${newCode.length} 个仓库`
+        + (added.length || removed.length ? `（新增 ${added.length}、移除 ${removed.length}）` : '')));
+      body.append(el('ul', { class: 'summ' }, ...rows));
+    } else {
+      body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3)' },
+        '代码复现：两版正文均未检出 GitHub 仓库链接'));
+    }
 
     if (d.summary.length) {
       body.append(el('h6', {}, '大模型归纳的实质修改'));
@@ -2489,6 +2596,7 @@ svg{width:100%;height:auto;display:block}
     else if (state.papers[0]) sel.value = state.papers[0].id;
     $('paper-writers').textContent = state.paper ? writerBlock(state.paper) : '';
     renderAbstract(state.paper);
+    renderCodeLinks(state.paper);
     const meta = state.paper
       ? [
           `${state.paper.pages} 页`,
@@ -5628,6 +5736,8 @@ svg{width:100%;height:auto;display:block}
         el('div', { style: 'display:flex;gap:6px;align-items:center;margin-bottom:4px;flex-wrap:wrap' },
           el('span', { class: 'chip', style: f.status === 'solved' ? 'color:var(--ink-3)' : '' },
             f.status === 'solved' ? '模型判断：已被解决' : '待探索'),
+          f.merged > 1 ? el('span', { class: 'chip', title: '同方向条目已在服务端合并' },
+            `合并 ${f.merged} 条`) : null,
           ...f.evidence.map((n) => el('button', {
             class: 'cmark', type: 'button', on: { click: () => flashRef('rv-refs', n) },
           }, `[${n}]`))),

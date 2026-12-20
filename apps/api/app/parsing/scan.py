@@ -32,7 +32,6 @@ from __future__ import annotations
 import functools
 import os
 from dataclasses import dataclass
-from statistics import median
 
 import pymupdf
 
@@ -779,7 +778,6 @@ def ocr_blocks_for_page(page: "pymupdf.Page", *, dpi: int = DEFAULT_DPI) -> dict
 
     blocks: list[dict] = []
     group: list[OcrLine] = []
-    body = median(line.size for line in lines) or 1.0
 
     def flush() -> None:
         if not group:

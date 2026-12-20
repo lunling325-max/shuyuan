@@ -11,8 +11,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from app.parsing.chunker import chunk_pdf
 from app.rag.glossary import describe, expand_offline, extract, is_chinese
 from app.rag.query import expand_query

@@ -445,6 +445,7 @@ def test_merge_keeps_the_larger_count_and_the_source_that_reported_it():
 @pytest.fixture()
 def client():
     from fastapi import FastAPI
+
     from app.api.routers.tools import router
 
     app = FastAPI()

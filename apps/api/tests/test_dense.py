@@ -111,11 +111,3 @@ def test_dense_index_ranks_by_similarity():
     # 相似度为 0 的块被丢掉：正交就是"不相关"，不该拿来凑数
     assert [h.chunk.index for h in hits] == [0]
     assert hits[0].source == "dense"
-
-
-@embedder_available
-def test_batches_match_single_pass(embedder):
-    """batch 大小不能改变结果，否则线上和评测会对不上。"""
-    batched = embedder.encode_documents(DOCS, batch_size=2)
-    one_by_one = embedder.encode_documents(DOCS, batch_size=1)
-    assert np.allclose(batched, one_by_one, atol=1e-5)

@@ -20,7 +20,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from app.api.registry import Paper, PaperNotFound, PaperRegistry, order_versions
-from app.api.schemas import AnchorOut, EvidenceOut, PaperOut
+from app.api.schemas import AnchorOut, CodeLinkOut, EvidenceOut, PaperOut
 from app.retrieval.bm25 import Hit
 from app.versioning import Relation
 
@@ -72,6 +72,13 @@ def paper_out(p: Paper, dup: tuple[Paper, Relation] | None = None) -> PaperOut:
         authors=list(p.authors),
         affiliations=list(p.affiliations),
         abstract=p.abstract,
+        code_links=[
+            CodeLinkOut(
+                url=c.url, context=c.context, section=c.section, page=c.page,
+                kind=getattr(c, "kind", "unknown"),
+            )
+            for c in getattr(p, "code_links", [])
+        ],
     )
     if dup is not None:
         other, relation = dup

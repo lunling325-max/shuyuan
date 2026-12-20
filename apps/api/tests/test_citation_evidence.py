@@ -10,8 +10,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from app.guardrails.citation import Claim, Quote, verify_claims
 from app.parsing.chunker import Chunk
 from app.parsing.text_index import Anchor

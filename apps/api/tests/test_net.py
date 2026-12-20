@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import gzip
 import io
-import ssl
 import urllib.request
 from urllib.error import HTTPError, URLError
 

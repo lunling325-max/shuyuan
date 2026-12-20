@@ -36,7 +36,10 @@ if TYPE_CHECKING:  # 只为类型标注，工具层不要在 import 时绑定具
     from app.api.registry import Paper
 
 MAX_QUOTE_CHARS = 200
-MAX_OBSERVATION_CHARS = 1200
+# 观测摘要既要给模型做决策，也要放进 trace。清单型工具（find_code_repo 最多 20 行）
+# 的完整列表通常在 1.5k–3k 字符，1200 会从中间截断、丢掉后面的条目；放到 4000 既容得下
+# 上限内的清单，又不至于让多步任务的提示词无限膨胀。
+MAX_OBSERVATION_CHARS = 4000
 MAX_REASON_CHARS = 240
 
 
@@ -190,6 +193,14 @@ class FindTablesArgs(_StrictArgs):
     )
 
 
+class FindCodeRepoArgs(_StrictArgs):
+    keyword: str = Field(
+        default="",
+        max_length=100,
+        description="按论文标题或仓库地址过滤；留空列出全部",
+    )
+
+
 class ToolRegistry:
     """工具名 -> ToolSpec。注册顺序就是 `/api/agent/tools` 的展示顺序。"""
 
@@ -274,7 +285,7 @@ class ToolRegistry:
             )
         if not isinstance(outcome, ToolOutcome):
             return ToolOutcome(ok=False, summary="工具返回了无法识别的结果")
-        outcome.summary = truncate(outcome.summary, MAX_OBSERVATION_CHARS)
+        outcome.summary = _cap_observation(outcome.summary, MAX_OBSERVATION_CHARS)
         return outcome
 
 
@@ -284,6 +295,23 @@ class ToolRegistry:
 def truncate(text: str, limit: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _cap_observation(text: object, limit: int) -> str:
+    """截断工具观测时保留换行，并尽量在完整行上收口。
+
+    列表型工具（find_code_repo / list_papers 等）一行一条；如果像 `truncate`
+    那样先把换行压平再按字符硬切，清单会糊成一串，还可能在一条中间断开。
+    超过上限时在最后一个完整行处截断，并写明观测不完整。
+    """
+    raw = str(text or "")
+    if len(raw) <= limit:
+        return raw
+    head = raw[:limit]
+    cut = head.rfind("\n")
+    if cut >= limit // 2:
+        head = head[:cut]
+    return f"{head}\n…（观测超过 {limit} 字符，已截断；原 {len(raw)} 字符）"
 
 
 def _one_line(value: object) -> str:
@@ -404,6 +432,7 @@ def _get_paper(ctx: ToolContext, args: GetPaperArgs) -> ToolOutcome:
             )
     versions.sort(key=lambda item: (-item["similarity"], item["paper_id"]))
 
+    code_links = [c.url for c in getattr(paper, "code_links", [])]
     data = {
         "paper_id": paper.id,
         "title": paper.title,
@@ -413,6 +442,7 @@ def _get_paper(ctx: ToolContext, args: GetPaperArgs) -> ToolOutcome:
         "filename": paper.filename,
         "multi_version": bool(versions),
         "versions": versions,
+        "code_links": code_links,
     }
     version_text = (
         f"多版本（{len(versions)} 个相关版本）" if versions else "单版本"
@@ -421,6 +451,8 @@ def _get_paper(ctx: ToolContext, args: GetPaperArgs) -> ToolOutcome:
         f"《{paper.title}》 id={paper.id} 年份={data['year'] or '未知'} "
         f"页数={paper.pages} 块数={len(paper.chunks)} 版本情况={version_text}"
     )
+    if code_links:
+        summary += "\n公开代码仓库：" + "、".join(code_links)
     if versions:
         summary += "\n相关版本：" + "、".join(
             f"{v['paper_id']}({v['relation']}, {v['similarity']})" for v in versions
@@ -502,6 +534,32 @@ def _compare_versions(ctx: ToolContext, args: CompareVersionsArgs) -> ToolOutcom
         else DiffSummary(items=[], ok=True)
     )
 
+    # 代码仓库对比：大小写不敏感去重，保留首次出现的写法
+    def _unique_urls(paper: Any) -> list[str]:
+        seen: set[str] = set()
+        urls: list[str] = []
+        for link in getattr(paper, "code_links", []) or []:
+            url = link.url
+            key = url.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            urls.append(url)
+        return urls
+
+    old_urls = _unique_urls(old)
+    new_urls = _unique_urls(new)
+    old_keys = {url.lower() for url in old_urls}
+    new_keys = {url.lower() for url in new_urls}
+    added_urls = [url for url in new_urls if url.lower() not in old_keys]
+    removed_urls = [url for url in old_urls if url.lower() not in new_keys]
+    code_repos = {
+        "old": old_urls,
+        "new": new_urls,
+        "added": added_urls,
+        "removed": removed_urls,
+    }
+
     data = {
         "old": {"paper_id": old.id, "title": old.title},
         "new": {"paper_id": new.id, "title": new.title},
@@ -513,6 +571,7 @@ def _compare_versions(ctx: ToolContext, args: CompareVersionsArgs) -> ToolOutcom
         "summary_note": summary.reason,
         "order_by": order_by,
         "ocr_side": ocr_side,
+        "code_repos": code_repos,
     }
     lines = [
         f"《{new.title}》 vs 《{old.title}》：relation={relation.kind}，"
@@ -522,6 +581,16 @@ def _compare_versions(ctx: ToolContext, args: CompareVersionsArgs) -> ToolOutcom
         lines.append("注意：两版的 arXiv 版本号与生成日期都取不到，新旧是按上传时间排的，不代表论文本身的先后。")
     if ocr_side:
         lines.append("注意：其中一侧是扫描件，逐字差异里混着 OCR 识别误差。")
+    if added_urls or removed_urls:
+        added_text = (
+            f"新增 {len(added_urls)} 个（{'、'.join(added_urls)}）"
+            if added_urls else "新增 0 个"
+        )
+        removed_text = (
+            f"移除 {len(removed_urls)} 个（{'、'.join(removed_urls)}）"
+            if removed_urls else "移除 0 个"
+        )
+        lines.append(f"代码仓库：{added_text}、{removed_text}")
     if summary.items:
         lines.append("摘要：" + "；".join(item["what"] for item in summary.items[:6]))
     elif not summary.ok:
@@ -625,15 +694,19 @@ def _list_papers(ctx: ToolContext, args: ListPapersArgs) -> ToolOutcome:
             "pages": paper.pages,
             "chunks": len(paper.chunks),
             "filename": paper.filename,
+            "code_links": [c.url for c in getattr(paper, "code_links", [])],
         }
         for paper in papers
     ]
     lines = [f"库内共 {len(rows)} 篇："]
     for row in rows:
-        lines.append(
+        line = (
             f"- {row['paper_id']} | {row['title']} | {row['year'] or '年份未知'} | "
             f"{row['pages']} 页 / {row['chunks']} 块"
         )
+        if row["code_links"]:
+            line += " | 有代码"
+        lines.append(line)
     return ToolOutcome(ok=True, summary="\n".join(lines), data={"papers": rows})
 
 
@@ -731,6 +804,45 @@ def _find_tables(ctx: ToolContext, args: FindTablesArgs) -> ToolOutcome:
     return ToolOutcome(ok=True, summary="\n".join(lines), data=data)
 
 
+MAX_CODE_REPO_ROWS = 20
+
+
+def _find_code_repo(ctx: ToolContext, args: FindCodeRepoArgs) -> ToolOutcome:
+    """列出带公开代码仓库的论文；可按标题或仓库地址做不区分大小写的过滤。"""
+    needle = args.keyword.strip().lower()
+    rows: list[dict[str, Any]] = []
+    for paper in ctx.papers:
+        urls = [c.url for c in getattr(paper, "code_links", [])]
+        if not urls:
+            continue
+        if needle and needle not in paper.title.lower() and not any(
+            needle in url.lower() for url in urls
+        ):
+            continue
+        rows.append({"paper_id": paper.id, "title": paper.title, "urls": urls})
+    rows.sort(key=lambda row: (row["title"], row["paper_id"]))
+    total = len(rows)
+    picked = rows[:MAX_CODE_REPO_ROWS]
+    data = {"keyword": args.keyword, "count": total, "results": picked}
+    if not picked:
+        summary = (
+            f"库内未检出与关键词「{args.keyword}」匹配的代码仓库。"
+            if needle
+            else "库内未检出公开代码仓库。"
+        )
+        return ToolOutcome(ok=True, summary=summary, data=data)
+
+    lines = [f"检出 {total} 篇带公开代码仓库的论文："]
+    for row in picked:
+        lines.append(
+            f"《{row['title']}》 paper_id={row['paper_id']} → "
+            + "、".join(row["urls"])
+        )
+    if total > len(picked):
+        lines.append(f"（限于篇幅，另有 {total - len(picked)} 篇未列出）")
+    return ToolOutcome(ok=True, summary="\n".join(lines), data=data)
+
+
 # ---------------------------------------------------------------- 装配
 
 
@@ -822,6 +934,17 @@ def build_tool_registry() -> ToolRegistry:
             ),
             args_model=FindTablesArgs,
             handler=_find_tables,
+        )
+    )
+    registry.register(
+        ToolSpec(
+            name="find_code_repo",
+            description=(
+                "查询库内论文的公开代码仓库地址；当用户问某篇或哪些论文有没有开源代码、"
+                "代码仓库地址时调用，可按论文标题或仓库地址关键词过滤。"
+            ),
+            args_model=FindCodeRepoArgs,
+            handler=_find_code_repo,
         )
     )
     return registry

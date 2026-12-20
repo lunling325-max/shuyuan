@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
@@ -28,7 +29,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.deps import (
-    STORE_DIR,
     WEB_DIR,
     anchor_out,
     evidence_out,
@@ -39,9 +39,7 @@ from app.api.deps import (
 )
 from app.api.ratelimit import RateLimitMiddleware, limiter_from_env
 from app.api.registry import Paper, PaperBusy, PaperNotFound
-from app.config import load_dotenv
 from app.api.schemas import (
-    AnchorOut,
     AnswerOut,
     BatchItemOut,
     BilingualOut,
@@ -53,13 +51,9 @@ from app.api.schemas import (
     CopilotOutlineRequest,
     CopilotPointOut,
     CopilotReferenceOut,
-    TopoEdgeOut,
-    TopoNodeOut,
-    TopologyOut,
     CopilotSectionOut,
     DiffChangeOut,
     DiffSummaryItem,
-    EvidenceOut,
     GraphEdgeOut,
     GraphNodeOut,
     GraphOut,
@@ -67,23 +61,24 @@ from app.api.schemas import (
     QARequest,
     ReferenceOut,
     StatsOut,
+    TopoEdgeOut,
+    TopologyOut,
+    TopoNodeOut,
 )
-from app.rag.answer import answer_question
 from app.bibtex import to_bibtex
+from app.config import load_dotenv
+from app.rag.answer import answer_question
 from app.rag.bilingual import translate_chunk
 from app.rag.copilot import build_outline
-from app.rag.query import expand_query, retrieve, looks_relational
-from app.retrieval.bm25 import Hit
+from app.rag.query import expand_query, looks_relational, retrieve
 from app.retrieval.dense_switch import dense_for
-from app.versioning import Relation, classify, diff_versions, jaccard
+from app.versioning import classify, diff_versions, jaccard
 from app.versioning_summary import DiffSummary, change_to_dict, summarize_diff
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 541 页教材也就 20MB 上下
 ROOT = Path(__file__).resolve().parents[4]
 
 load_dotenv(ROOT / ".env")
-
-from contextlib import asynccontextmanager
 
 
 @asynccontextmanager
@@ -684,14 +679,14 @@ def copilot_topology(req: CopilotOutlineRequest) -> TopologyOut:
 from app.api.routers import agent as agent_routes  # noqa: E402
 from app.api.routers import cross as cross_routes  # noqa: E402
 from app.api.routers import dataviz as dataviz_routes  # noqa: E402
+from app.api.routers import formulas as formula_routes  # noqa: E402
 from app.api.routers import recommend as recommend_routes  # noqa: E402
 from app.api.routers import review as review_routes  # noqa: E402
 from app.api.routers import stream as stream_routes  # noqa: E402
 from app.api.routers import tools as tool_routes  # noqa: E402
+from app.api.routers import tracking as tracking_routes  # noqa: E402
 from app.api.routers import translate as translate_routes  # noqa: E402
 from app.api.routers import visuals as visual_routes  # noqa: E402
-from app.api.routers import formulas as formula_routes  # noqa: E402
-from app.api.routers import tracking as tracking_routes  # noqa: E402
 
 app.include_router(tool_routes.router)
 app.include_router(recommend_routes.router)

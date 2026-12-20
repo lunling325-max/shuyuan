@@ -15,7 +15,7 @@
 | 问答结论 | `SYSTEM_PROMPT` | `rag/answer.py:26` | 0.1（chat_json 默认） | `{"claims":[{"text","quotes":[逐字英文]}]}`，quotes 25–120 词 | 三级匹配 + 证据块归属 + 字符级复核 | 缺 key → 503；解析失败 → 无结论 |
 | 流式问答 | 同上复用 | `api/routers/stream.py:185` | 0.1 | 同上，**无 `response_format`** | 同非流式，流结束后才跑 | 分阶段发 SSE `error`，已发 token 作废 |
 | 跨文献对比 | `SYSTEM_PROMPT` | `rag/compare.py:26` | 0.1 | quotes 带 `paper: A/B/C` 标签 | 每条引用必须带标签，无标签丢弃；按篇校验 | 缺 key 或异常 → 200 + `degraded` |
-| 学术综述 | `SYSTEM_PROMPT` | `rag/review.py:66` | 0.1 | 3–6 个 `sections`，含「研究空白」；`future` 带 `status` | 结构校验；参考文献表不进证据 | 无证据/结构不合格 → 降级 |
+| 学术综述 | `SYSTEM_PROMPT` | `rag/review.py:66` | 0.1 | 3–6 个 `sections`，含「研究空白」；`future` 带 `status` / `why`；同方向只写一条（第 6 条） | 结构校验；参考文献表不进证据；`_dedupe_future` 合并近重复（字符二元组包含系数 ≥ 0.8），evidence 取并集、任一 open 即 open、`merged` 记条数 | 无证据/结构不合格 → 降级 |
 | 写作框架 | `SYSTEM_PROMPT` | `rag/copilot.py:37` | 0.1 | `outline`，每点带 `evidence:[int]` | 编造的编号直接丢弃，只留库内真实引用 | 无证据 → `outline=[]` + 真实参考文献 |
 | 架构拓扑 | `TOPO_SYSTEM` | `analysis/topology.py:23` | 0.2 | `{title, nodes, edges}`，3–10 节点 | id 唯一、边两端存在、自环丢弃、上限 12/24 | 异常 → 空拓扑 + `degraded` |
 | 图表图注 | `SYSTEM_PROMPT` | `api/routers/dataviz.py:597` | 0.2 | `{caption, key_numbers}` | 逐个核对数字；编造替换 `[未核实]`，超 1/3 退回模板 | 模型不可用 → 200 + `degraded` |
@@ -26,6 +26,11 @@
 | 版本差异摘要 | `SYSTEM_PROMPT` | `versioning_summary.py:22` | 0.1 | `{"changes":[{"section","kind","what"}]}` | 字段解析；差异表本身由确定性代码给出 | 异常 → `ok=False`，差异表照常 |
 | Agent 规划 | `PLAN_SYSTEM_PROMPT` | `agent/planner.py:94` | 0.0 | `{"steps":[{"id","tool","args","why"}]}`，≤8 步 | 工具名与参数逐条过 Pydantic；非法步骤丢弃并记 notes | 退回规则式计划（只用库内检索） |
 | Agent 决策 | `DECIDE_SYSTEM_PROMPT` | `agent/planner.py:103` | 0.0 | `{"action":"call\|finish",...}` | 同上；finish 的 evidence 只认本轮观测过的块 | 标 `degraded`，继续执行剩余计划 |
+
+> 综述 `SYSTEM_PROMPT` 的规则共 7 条：第 6 条是 2026-12-20 新增的 Future Work 同方向合并规则
+> （把各自证据编号并入 `evidence`，`why` 写共同依据，方向确实不同才分开列），原第 6 条
+> 「只输出 JSON」顺延为第 7 条。响应 `future` 每条新增 `merged` 字段，未合并记为 1；
+> 服务端 `_dedupe_future` 按字符二元组包含系数（阈值 0.8）做确定性兜底（E-069）。
 
 **温度的三档不是随手设的**：`0.0` 用于结构化输出（改写、翻译、Agent 决策与规划）；
 `0.1` 用于需要组织语言但要求稳定（问答、综述、框架、对比、版本摘要）；
@@ -61,6 +66,7 @@
 | E-034 | 上游长尾（一次 101.8 秒）不加重试，改由界面提示 | 三次请求 7.6 / 9.7 / 7.8 秒，均 200 |
 | E-066 | 尝试用"结论数字必须出现在引文里"做支撑度校验 | **第一题就误杀**（1750 亿 vs 175 billion），不实现 |
 | E-067 | 引文加字符级复核（0.95 阈值），词元命中但字符不合的整条不采信 | 通过 40/40 → 39/40；引用口径 98.9%（差异原因见该条） |
+| E-069 | 综述提示词第 6 条合并实质相同的 Future Work 方向；服务端新增 `_dedupe_future` 兜底（证据并集、任一 open 即 open、`merged` 记条数） | 线上 3 个主题 12 条 `future` 的 `merged` 全为 1；确定性对照 4/4 通过 |
 
 ---
 
@@ -83,3 +89,4 @@
 | 改写抖动 | 同一问题两次改写的检索式可能不同，评测必须用冻结产物 |
 | 无重试 | 只有 180 秒 / 60 秒两档超时，上游长尾靠界面提示兜住 |
 | 角色提示词只影响规划 | 执行期的决策提示词不区分角色（工具集已裁，但措辞未变） |
+| 综述去重只覆盖字面近重复 | 字符二元组包含系数阈值 0.8；同义改写差异较大时不合并；线上 3 个主题未触发合并（E-069） |

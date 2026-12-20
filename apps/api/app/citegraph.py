@@ -30,7 +30,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Protocol
 
-from app.references import Reference, extract_references, normalize_title, title_similarity
+from app.references import (
+    Reference,
+    extract_references,
+    normalize_title,
+    title_similarity,
+)
 from app.versioning import classify, jaccard
 
 # 标题判定阈值。实测：真引用 1.00，最像的假引用 0.50（GPT-2 vs GPT-3），
@@ -271,7 +276,6 @@ def build_graph(papers: list[PaperLike], *, max_external: int = MAX_EXTERNAL) ->
     groups = _cluster(papers)
     reps = [_newest(g) for g in groups]
     clusters = [(f"paper:{p.id}", p) for p in reps]
-    by_id = {node_id: p for node_id, p in clusters}
 
     refs_by_cluster: dict[str, list[Reference]] = {}
     total_refs = parsed_refs = 0

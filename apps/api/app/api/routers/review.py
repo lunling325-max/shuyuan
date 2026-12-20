@@ -64,6 +64,7 @@ class ReviewFutureOut(BaseModel):
     status: str = Field(description="open | solved；solved 表示已被库里其他论文解决")
     evidence: list[int] = Field(default_factory=list)
     why: str = ""
+    merged: int = Field(1, description="这条方向由几条同方向条目合并而来；1 表示未合并")
 
 
 class ReviewOut(BaseModel):
@@ -123,6 +124,7 @@ def review(req: ReviewRequest) -> ReviewOut:
                 status=f.status,
                 evidence=f.evidence,
                 why=f.why,
+                merged=f.merged,
             )
             for f in result.future
         ],

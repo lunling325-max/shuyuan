@@ -122,7 +122,6 @@ def _author_band(lines: list[Line]) -> list[Line]:
         if ln.y0 - picked[-1].y1 > biggest * 2:
             break
         picked.append(ln)
-    top = min(ln.y0 for ln in picked)
     bottom = max(ln.y1 for ln in picked)
 
     limit = bottom + biggest * 6

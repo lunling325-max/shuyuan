@@ -41,6 +41,7 @@ REQUIRED_TOOLS = {
     "citation_graph",
     "find_main_papers",
     "find_tables",
+    "find_code_repo",
 }
 
 

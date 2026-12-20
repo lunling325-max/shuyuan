@@ -2,7 +2,7 @@
 
 > 每条结论均可定位回原文精确位置的版本感知科研 Agent
 
-**在线演示**：<http://101.37.190.214:8017/>（15 篇文献，含 541 页教材；不配置密钥也能用）。
+**在线演示**：<http://43.142.244.119/>（20 篇文献，含 541 页教材；不配置密钥也能用）。
 该地址打不开时（演示实例按周期续费），按下节「快速开始」在本机一条命令启动，功能一致。
 
 一句话 → 检索 → 生成 → **逐条核对回原文**：核对得上的结论带页码与坐标框返回，
@@ -23,8 +23,8 @@ git clone <本仓库> && cd <仓库目录>
 `uv sync` 安装依赖（走清华镜像）→ 启动服务。打开 <http://127.0.0.1:8017/>，
 前端由同一个进程托管，不用另起。
 
-> `127.0.0.1` 指**本机**，只有本机服务在跑时才能打开。想直接看线上演示（库里已有 15 篇文献），
-> 用 <http://101.37.190.214:8017/>，不需要本地启动任何东西。该地址不可用时，按本节命令在本机启动即可。
+> `127.0.0.1` 指**本机**，只有本机服务运行时才能打开。想直接看线上演示（库里已有 20 篇文献），
+> 用 <http://43.142.244.119/>，不需要本地启动任何东西。该地址不可用时，按本节命令在本机启动即可。
 
 不通过脚本启动时，使用以下三条命令：
 
@@ -52,7 +52,7 @@ uv run uvicorn app.api.main:app --reload --port 8017
 
 手边一篇论文都没有的话，从 arXiv 下任意一篇 PDF 即可；演示里用的那份是
 `https://arxiv.org/pdf/1706.03762v7`（Transformer），扫描件对照用的是同一篇的
-`1706.03762v1_scan.pdf`。
+`1706.03762v1_scan.pdf`（与提交包 `06-官方测试用例/1706.03762v1_img.pdf` 为同一份文件，sha256 一致；仓库测试两种文件名都认）。
 
 其它入口：
 
@@ -69,10 +69,10 @@ uv run uvicorn app.api.main:app --reload --port 8017
 |---|---|---|
 | 前端 | `apps/web/index.html`（单文件，无构建） | 11 个视图，原生 JS |
 | 接口 | `apps/api/app/api/routers/` | 每块功能一个 `APIRouter`，共享注册表在 `deps.py` |
-| 解析 | `apps/api/app/parsing/` | 切块、扫描件 OCR、表格 / 插图 / 公式还原 |
+| 解析 | `apps/api/app/parsing/` 与 `apps/api/app/reproducibility.py` | 切块、扫描件 OCR、表格 / 插图 / 公式还原、代码仓库链接抽取 |
 | 检索 | `apps/api/app/retrieval/` | BM25 + 单复数归并 + 检索词扩展 + RRF（向量通道可选） |
 | 生成与校验 | `apps/api/app/rag/` + `guardrails/` | 模型只写结论；引用由服务端校验并回填页码与 bbox |
-| 编排 | `apps/api/app/agent/` | 两阶段规划 + 10 个工具，参数逐个过 Pydantic |
+| 编排 | `apps/api/app/agent/` | 两阶段规划 + 11 个工具，参数逐个过 Pydantic |
 | 存储 | `data/papers/*.pdf` + `*.json` | PDF、sidecar、OCR/图表/公式/订阅等缓存 |
 
 取舍与实测见 [docs/TECH.md](docs/TECH.md) 第 2 章；为什么不用 Next.js / LangGraph / PostgreSQL，
@@ -124,13 +124,15 @@ apps/api/app/
                bilingual.py    逐段中英对照（段数守恒，对不上就降级）
                translate_zh.py 中译英：公式/代码/引用标号丢了就整段退回
                copilot.py      全库检索 → 编号证据 → 框架 + 真实引用
-               review.py       综述生成 + Future Work（证据块先行，引用服务端回填）
+               review.py       综述生成 + Future Work（证据块先行、引用回填、近重复合并）
   guardrails/  citation.py     三级匹配（逐字 / 截断容错 / 模糊），给出 supported/weak/unsupported
-  agent/       planner.py      两阶段规划 + 动态重规划，10 个可调用工具
+  agent/       planner.py      两阶段规划 + 动态重规划，11 个可调用工具
+               roles.py        四类专才角色路由（关键词确定性匹配）
                registry.py     工具注册表（名称、参数、返回契约）
   analysis/    csv_table.py    CSV 列类型识别 + 统计卡
                chart.py        纯手写 SVG：柱状/折线/散点/雷达，配色烘焙进属性
                export.py       TikZ / Mermaid / Matplotlib 源码导出
+  reproducibility.py          正文 GitHub 仓库链接抽取（排除参考文献块，最多 6 条）
   versioning.py               版本谱系：关系判定 + 句级对齐 + 噪声过滤
   versioning_summary.py       把差异翻成中文（模型不可用时执行降级）
   references.py               参考文献解析：数字标记 / 字母标记 / ACL 无标记三种版面
@@ -149,7 +151,7 @@ prototype/     mockup.html    设计稿（对照用，不接数据）
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 存活、文献数、是否配好大模型 |
-| GET | `/api/papers` | 文献列表（重复论文会带 `duplicate_of` / `relation` / `recommendation`） |
+| GET | `/api/papers` | 文献列表：重复论文带 `duplicate_of` / `relation` / `recommendation`；每篇带 `code_links`（正文 GitHub 仓库链接） |
 | POST | `/api/papers` | 上传 PDF（multipart），按内容哈希去重；`on_duplicate=warn\|keep\|replace` |
 | POST | `/api/papers/batch` | 批量上传（≤20 个），逐条返回成功/失败/跳过及原因 |
 | DELETE | `/api/papers/{id}` | 从库里删掉一篇：内存、sidecar、落盘副本一起删，返回 204；文件被占用时 409 并保持状态一致 |
@@ -165,10 +167,10 @@ prototype/     mockup.html    设计稿（对照用，不接数据）
 | POST | `/api/papers/{id}/qa` | 问答，返回结论 + 锚点 + 守卫统计 |
 | POST | `/api/papers/{id}/qa/stream` | 同一链路的 SSE 版本：`meta → queries → evidence → token* → claims → done`，失败只发 `error` 不发 `done` |
 | GET | `/api/papers/{id}/bilingual?chunk=N` | 某个块的中英逐段对照；大模型不可用或段数不符时 `degraded=true`，原文照常返回 |
-| GET | `/api/papers/{id}/compare/{other}` | 两版差异（谁新谁旧按 PDF 生成日期判）；`?summarize=false` 跳过中文归纳 |
+| GET | `/api/papers/{id}/compare/{other}` | 两版差异（谁新谁旧按 arXiv 版本号 → PDF 生成日期 → 上传时间判；`old` / `new` 各带 `code_links`）；`?summarize=false` 跳过中文归纳 |
 | GET | `/api/graph` | 引用图谱：节点 + 边 + 库内 PageRank + 归一化坐标；`?max_external=N` 控制库外文献数（夹在 0–60） |
 | POST | `/api/copilot/outline` | 论文框架：全库检索 → 编号证据 → 框架；引用由服务端回填，模型编的编号直接丢弃 |
-| POST | `/api/review` | 综述 + Future Work：多查询扩展召回，参考文献表与目录页永不进证据 |
+| POST | `/api/review` | 综述 + Future Work：多查询扩展召回，参考文献表与目录页永不进证据；`future` 每条带 `merged`（服务端近重复合并条数） |
 | GET | `/api/recommend` | arXiv 最新提交 × 本地库相关性 × 开源代码的推荐，带逐条推荐理由；`?fresh=true` 绕过 15 分钟缓存 |
 | POST | `/api/recommend/vote` | 点赞/踩（再投同一票=取消），按用户分开落盘 |
 | GET | `/api/papers/{id}/bibtex` | 该篇参考文献导出 BibTeX；`/api/bibtex` 导整个库（1257 条实测 307 KB） |
@@ -176,7 +178,7 @@ prototype/     mockup.html    设计稿（对照用，不接数据）
 | GET | `/api/tools/search` | 多来源检索：arXiv / OpenAlex / Crossref / Semantic Scholar / Zenodo 并发查、跨站去重，每站各自 `degraded`，`?sources=` 选站；每条带 `citations` 与 `citations_source`（0 = 这个站未给计数） |
 | GET | `/api/tools/arxiv/search` | 只查 arXiv（断网时 `degraded=true`，不报 500） |
 | POST | `/api/tools/arxiv/ingest` | 检索结果直接入库：下载 → 解析 → 去重 |
-| GET | `/api/agent/tools` | 10 个工具的名称、参数与返回契约 |
+| GET | `/api/agent/tools` | 11 个工具（含 `find_code_repo`）的名称、参数与返回契约 |
 | POST | `/api/agent/plan` | 只规划不执行：步骤 + 每步理由 |
 | POST | `/api/agent/run` | 规划 → 执行 → 观察 → 重规划，返回完整轨迹与可引用原文 |
 | POST | `/api/dataviz/chart` | CSV → 统计表 + SVG + TikZ/Mermaid/Matplotlib + 图注（数字逐个核验） |
@@ -199,13 +201,22 @@ prototype/     mockup.html    设计稿（对照用，不接数据）
 ## 测试
 
 ```bash
-cd apps/api && uv run pytest -q     # 594 项
+cd apps/api && uv run pytest -q     # 668 项
 ```
 
-其中一部分用例要读真实的演示论文（`pdf/` 不进仓库，见 `.gitignore`，7 份约 43 MB；
+其中一部分用例要读真实的演示论文（`pdf/` 不进仓库，见 `.gitignore`，本轮 17 份约 65 MB；
 用例按文件名找，需要哪几个写在各测试模块顶部的路径常量里）。
 缺少这些文件时，相应用例自动 skip 并写明缺少的文件，不会整体失败；
-把 PDF 放进仓库根的 `pdf/` 之后是 **`594 passed`**（2026-11-17 实测）。
+把 PDF 放进仓库根的 `pdf/` 之后是 **`668 passed`**（2026-12-20 实测）；干净克隆缺少 `pdf/` 时实测 324 passed / 344 skipped。
+
+CI 配置在 `.github/workflows/ci.yml`：每次 push 与 pull request 运行 `ruff check app tests`
+（`select = E4/E7/E9/F/I`，`line-length = 100`）与 `pytest -q`。
+
+本轮新增的运维与评测脚本：
+
+- `scripts/smoke_remote.sh`：线上冒烟 5 项（`/api/health` 数据、`/api/papers` 的 `code_links`、`/api/agent/tools` 含 `find_code_repo`、首页关键字、KaTeX 静态资源）；
+- `scripts/load_testcases.py`：把 `06-官方测试用例/` 的四份文件逐份上传并调用 `scripts/check_testcases.py` 核对，`--dry-run` 只列文件；
+- `scripts/eval_review_dedupe.py`：综述 Future Work 去重评测（线上 3 个主题 + 4 组确定性对照）。
 
 覆盖：切块的边界条件、BM25 排序与单复数归并、RRF 去重、守卫的三级匹配、
 Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资料库恢复、
@@ -252,6 +263,8 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
   两栏页面不许串栏、求和的上下限与分式的分子分母要接进框里、数学字体占比不许算出 1.15、
   没有编号公式的论文说"没有找到"、扫描件说"提不出"、
   裁图必须是 PNG 字节、越界索引 404 且说清共有几个。
+- **综述去重**：提示词第 6 条与服务端 `_dedupe_future`（字符二元组包含系数 ≥ 0.8，证据取并集、任一 open 即 open、`merged` 记条数）；线上 3 主题 12 条 `future` 的 `merged` 全为 1，确定性对照 4/4（E-069）。
+- **代码复现**：正文 GitHub 仓库链接抽取（排除参考文献块、最多 6 条）；文献库「有代码」徽标与「仅有代码」筛选、阅读器「代码仓库」行、版本对比「代码复现」块；Agent `get_paper` / `list_papers` 带 `code_links`，新增只读工具 `find_code_repo`。
 
 ## 实验记录
 
@@ -262,15 +275,15 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 
 | 文件 | 内容 |
 |---|---|
-| [`docs/TECH.md`](docs/TECH.md) | 技术文档正文：架构、五个关键技术、评测、局限性；含 16 张图（15 张实机截图 + 1 张系统架构图）与创新点说明（PDF 28 页，`build/技术文档.pdf`） |
-| [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) | 60 篇实验记录（E-001–E-060），每条带实测数字 |
+| [`docs/TECH.md`](docs/TECH.md) | 技术文档正文：架构、五个关键技术、评测、局限性；含 16 张图（15 张实机截图 + 1 张系统架构图）与创新点说明（PDF 30 页，`build/技术文档.pdf`） |
+| [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) | 69 篇实验记录（E-001–E-069），每条带实测数字 |
 | [`docs/PLAN.md`](docs/PLAN.md) | 设计与取舍记录：原计划砍掉了什么、为什么 |
-| [`docs/PROMPT-AUDIT.md`](docs/PROMPT-AUDIT.md) | **Prompt 审计记录**：13 份系统提示词的调用点、温度、输出契约、服务端校验与降级路径，附 11 条带前后数字的调优记录与 6 条现存风险 |
+| [`docs/PROMPT-AUDIT.md`](docs/PROMPT-AUDIT.md) | **Prompt 审计记录**：13 份系统提示词的调用点、温度、输出契约、服务端校验与降级路径，附 12 条带前后数字的调优记录与 7 条现存风险 |
 | [`docs/DEFENSE.md`](docs/DEFENSE.md) | **答辩问答准备**：十二个会被问到的问题，每题给一句话答案 + 追问准备 + 数字出处，另附三个"不要答"的坑 |
 | [`docs/ACCEPTANCE-RUN-2026-11-16.md`](docs/ACCEPTANCE-RUN-2026-11-16.md) | **线上验收记录**：在真实部署上按清单执行一遍的原始证据（含复现命令与已知局限） |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | **五分钟验收清单**：点击位置 → 预期结果 → 结果缺失时的含义（给评审或临时接手的人） |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | 部署到云服务器的完整步骤（含已知坑、回滚标签与对策） |
-| [`docs/VIDEO.md`](docs/VIDEO.md) | 演示视频脚本：13 段时间轴、逐段口播、后期做法与两个必须记住的约束。成片 `build/溯源科研助手-演示视频-省赛.mp4`（7 分 43 秒，1920×1080，不进仓库） |
+| [`docs/VIDEO.md`](docs/VIDEO.md) | 演示视频脚本：13 段时间轴、逐段口播、后期做法与两个必须记住的约束。成片 `build/溯源科研助手-演示视频-省赛.mp4`（7 分 47 秒、18 段，1920×1080，不进仓库） |
 | [`docs/print.css`](docs/print.css) | 技术文档打印样式，配 pandoc 导出 PDF（文件头有完整命令） |
 
 ## 配置
@@ -293,7 +306,7 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 ## 部署与运行（Docker）
 
 > 说明：仓库提供了 `Dockerfile`、`.dockerignore`、`docker-compose.yml` 与 `.env.example`。
-> 云服务器（阿里云 ECS · Ubuntu 22.04）上的完整步骤见 **[docs/DEPLOY.md](docs/DEPLOY.md)**——
+> 云服务器（腾讯云轻量 2C4G · Ubuntu 22.04）上的完整步骤见 **[docs/DEPLOY.md](docs/DEPLOY.md)**——
 > 从放行端口到 `docker compose up -d --build`，命令可以直接复制。
 
 ### 构建与启动（推荐 Compose）
@@ -384,5 +397,5 @@ docker run --rm -p 8017:8017 \
 
 多阶段构建，最终镜像只包含 `python:3.11-slim` 运行时 + `/app/.venv` + 源码与前端；
 `models/`（约 128MB）、`pdf/`、`data/`、`.git`、`__pycache__`、`.env` 均由 `.dockerignore` 排除。
-依赖里刻意没有 torch，主要体积来自 onnxruntime、numpy、pymupdf，预计未压缩约 250–350MB
-（实际以 `docker images` 为准；本次未构建验证）。
+依赖里刻意没有 torch，主要体积来自 onnxruntime、numpy、pymupdf 与运行时 apt 依赖；
+2026-12-20 腾讯云轻量实测镜像 **1.58 GB**（基础镜像 `python:3.11-slim` 190 MB，`docs/DEPLOY.md`）。

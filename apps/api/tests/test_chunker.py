@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from app.parsing.chunker import Chunk, MAX_TOKENS, _boiler_key, chunk_pdf, extract_paras
+from app.parsing.chunker import MAX_TOKENS, Chunk, _boiler_key, chunk_pdf, extract_paras
 
 ROOT = Path(__file__).resolve().parents[3]
 PDF_V1 = ROOT / "pdf" / "1706.03762v1.pdf"

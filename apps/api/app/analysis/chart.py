@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from xml.sax.saxutils import escape as _xml_escape
 
 from app.analysis.csv_table import Column, Table, fmt_number

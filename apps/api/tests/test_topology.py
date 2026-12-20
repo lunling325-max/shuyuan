@@ -10,8 +10,8 @@ from __future__ import annotations
 from app.analysis.topology import (
     MAX_NODES,
     TopoEdge,
-    TopoNode,
     Topology,
+    TopoNode,
     build,
     from_spec,
     to_dot,

@@ -96,18 +96,22 @@ WORKDIR /app
 # 只搬 venv。builder 里的 pip 缓存、uv 二进制、编译期临时文件都不进最终镜像。
 COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
 
+# 公式识别模型：构建期从国内镜像拉，逐个核对官方哈希（校验不过就让构建失败）。
+# 为什么不进构建上下文：128 MB 的二进制不该走 git，也不该每次构建都上传一遍。
+# 为什么必须校验：镜像内容无法验签，唯一能确认"这份就是官方那份"的办法是比哈希。
+#
+# 放在 COPY 应用源码**之前**：模型只依赖这个下载脚本，不依赖应用代码。
+# 之前顺序反了，改一行 Python 都会让 COPY 层失效、连带重下 87 MB 的 encoder，
+# 一次重建多花 20 分钟（2026-12-20 腾讯云实测总构建 33 分钟）。
+COPY --chown=appuser:appuser scripts/fetch_formula_model.py ./fetch_formula_model.py
+RUN python ./fetch_formula_model.py /app/models/mfr && chown -R appuser:appuser /app/models
+ENV FORMULA_OCR_DIR=/app/models/mfr
+
 # 必须保持和仓库一致的层级：deps.py / main.py 用 `parents[4]` 推导仓库根。
 # 源码放在 /app/apps/api/app 时，parents[4] 正好是 /app；
 # 若放进 /app/app，parents[4] 会越界，WEB_DIR 与 data/papers 都会指错。
 COPY --chown=appuser:appuser apps/api/app ./apps/api/app
 COPY --chown=appuser:appuser apps/web ./apps/web
-
-# 公式识别模型：构建期从国内镜像拉，逐个核对官方哈希（校验不过就让构建失败）。
-# 为什么不进构建上下文：128 MB 的二进制不该走 git，也不该每次构建都上传一遍。
-# 为什么必须校验：镜像内容无法验签，唯一能确认"这份就是官方那份"的办法是比哈希。
-COPY --chown=appuser:appuser scripts/fetch_formula_model.py ./fetch_formula_model.py
-RUN python ./fetch_formula_model.py /app/models/mfr && chown -R appuser:appuser /app/models
-ENV FORMULA_OCR_DIR=/app/models/mfr
 
 RUN mkdir -p /app/data/papers && chown -R appuser:appuser /app/data
 

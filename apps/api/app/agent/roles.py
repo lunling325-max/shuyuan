@@ -36,7 +36,7 @@ ROLES: tuple[Role, ...] = (
         title="阅读问答",
         keywords=("多少", "几个", "是什么", "为什么", "怎么", "如何", "依据", "原文",
                   "什么意思", "what", "how many", "why"),
-        tools=("list_papers", "get_paper", "search_library", "answer_question"),
+        tools=("list_papers", "get_paper", "search_library", "answer_question", "find_code_repo"),
         hint="你负责在单篇或少数几篇论文里找事实、给原文依据。优先用 answer_question 取证。",
     ),
     Role(
@@ -44,7 +44,7 @@ ROLES: tuple[Role, ...] = (
         title="图谱与版本分析",
         keywords=("基石", "核心", "引用", "被引", "排名", "影响力", "版本", "改动",
                   "区别", "对比", "哪些版本", "pageRank", "citation"),
-        tools=("list_papers", "citation_graph", "find_main_papers", "compare_versions", "get_paper"),
+        tools=("list_papers", "citation_graph", "find_main_papers", "compare_versions", "get_paper", "find_code_repo"),
         hint="你负责库内引用结构、基石论文与同一论文多版本之间的差异。",
     ),
     Role(

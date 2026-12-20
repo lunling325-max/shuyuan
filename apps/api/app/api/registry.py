@@ -89,6 +89,299 @@ def _chunk(path: Path) -> list[Chunk]:
 
 _ABSTRACT_SECTION = re.compile(r"^(abstract|summary|摘要)", re.IGNORECASE)
 
+# 作者区常见的脚注记号（CMSY 的 ∗ † ‡ 以及数学斜体上标字母）。
+_AUTHOR_MARKS = frozenset("∗*†‡§¶‖♯#")
+_AUTHOR_TRIM = " \t\r\n,;:·-—–∗*†‡§¶‖♯#"
+# 机构名里合法的小写连接词；除此之外的小写词视为摘要正文的开头。
+_BLOB_CONNECTORS = frozenset(
+    "of the and for at in on de del della der den van von la le di da du des dos bin al el et und y".split()
+)
+
+
+def _is_math_alnum(tok: str) -> bool:
+    """数学斜体字母（DISTFLASHATTN 的 𝑏 / 𝑤 / 𝑠 角标）也算作者区记号。"""
+    return any(0x1D400 <= ord(ch) <= 0x1D7FF for ch in tok)
+
+
+def _core_token(tok: str) -> str:
+    return tok.strip("()[]{}.,;:!?\"'")
+
+
+def _blob_token(tok: str) -> bool:
+    """作者/机构区里允许出现的 token 形状：专名、角标、邮箱、编号、连接词。"""
+    if not tok:
+        return True
+    if any(ch in _AUTHOR_MARKS for ch in tok) or _is_math_alnum(tok):
+        return True
+    if any(ch in "@{}" for ch in tok):
+        return True
+    bare = tok.strip(",;:()[]{}")
+    if re.fullmatch(r"\.[A-Za-z]{2,}", bare) or re.fullmatch(
+        r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bare
+    ):
+        return True
+    core = _core_token(tok)
+    if not core:
+        return True
+    if core.lower() in _BLOB_CONNECTORS:
+        return True
+    if re.fullmatch(r"\d+\.?", core):
+        return True
+    if re.fullmatch(r"\d+[A-Za-z][A-Za-z-]*", core):
+        return True
+    if any(ch.isalpha() for ch in core) and any(ch.isupper() for ch in core):
+        if all(ch.isalpha() or ch.isdigit() or ch in "-'’.()&" for ch in core):
+            return True
+    return False
+
+
+def _prefix_is_blob(tokens: list[str]) -> bool:
+    """前缀是否全部是作者/机构 token；花括号里的邮箱本地名允许小写。"""
+    in_brace = False
+    for tok in tokens:
+        if in_brace:
+            if "}" in tok:
+                in_brace = False
+            continue
+        if "{" in tok and "}" not in tok:
+            in_brace = True
+            continue
+        if not _blob_token(tok):
+            return False
+    return True
+
+
+def _has_author_evidence(tokens: list[str]) -> bool:
+    """前缀里至少有一条确定属于作者区的证据（角标、邮箱、数字机构编号）。"""
+    for tok in tokens:
+        if any(ch in _AUTHOR_MARKS for ch in tok) or _is_math_alnum(tok):
+            return True
+        if any(ch in "@{}" for ch in tok):
+            return True
+        bare = tok.strip(",;:()[]{}")
+        if re.fullmatch(r"\.[A-Za-z]{2,}", bare) or re.fullmatch(
+            r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bare
+        ):
+            return True
+        if re.fullmatch(r"\d{1,2}[A-Z][A-Za-z-]*[.,;:)*]*", tok):
+            return True  # 3Independent / 4UC 这类"数字上标 + 机构"写法
+    return False
+
+
+def _numbered_affiliations(tokens: list[str]) -> bool:
+    """前缀里是否有至少两个带数字上标的整词（3Independent … 4UC …）。"""
+    return sum(
+        1 for tok in tokens
+        if re.fullmatch(r"\d{1,2}[A-Z][A-Za-z-]*[.,;:)*]*", tok)
+    ) >= 2
+
+
+def _titlecase_word(tok: str) -> bool:
+    """首字母大写、其余小写的普通专名（如 Diego / Language）；全大写缩写不算。
+
+    带角标/数学斜体前缀的是机构 token（𝑏UC / 𝑤University），按机构处理。
+    """
+    if any(ch in _AUTHOR_MARKS for ch in tok) or _is_math_alnum(tok):
+        return False
+    core = _core_token(tok)
+    ascii_letters = [ch for ch in core if ch.isascii() and ch.isalpha()]
+    return (
+        bool(ascii_letters)
+        and any(ch.isupper() for ch in ascii_letters)
+        and any(ch.islower() for ch in ascii_letters)
+    )
+
+
+def _is_prose_lower(word: str) -> bool:
+    if not word or word.lower() in _BLOB_CONNECTORS:
+        return False
+    if any(ch.isdigit() for ch in word):
+        return False
+    if any(ch in _AUTHOR_MARKS for ch in word) or _is_math_alnum(word):
+        return False
+    if "@" in word or "." in word:
+        return False
+    return word[0].islower() and any(ch.isalpha() for ch in word)
+
+
+def _starts_sentence(tokens: list[str], i: int) -> bool:
+    """tokens[i] 是否像摘要第一句的开头：大写词，随后很快出现小写正文词。
+
+    中间的 `(Dao, 2023)` 这类引用括号允许跳过；遇到其他大写词则不是句首
+    （"High throughput" 是；"Large Language Models are" 要到 Models 才满足）。
+    """
+    tok = tokens[i]
+    if not tok or not tok[0].isupper():
+        return False
+    j = i + 1
+    steps = 0
+    while j < len(tokens) and steps < 4:
+        t = tokens[j]
+        bare = t.strip(".,;:")
+        if not bare:
+            j += 1
+            steps += 1
+            continue
+        if t.startswith("(") or t.endswith(")") or re.fullmatch(r"\d{1,4}", bare):
+            j += 1
+            steps += 1
+            continue
+        return _is_prose_lower(bare)
+    return False
+
+
+def _ends_with_known(prefix: list[str], names: list[str]) -> bool:
+    joined = " ".join(prefix).lower().strip(" ,;.")
+    for name in names:
+        n = re.sub(r"\s+", " ", (name or "").strip().lower())
+        if n and (joined == n or joined.endswith(" " + n)):
+            return True
+    return False
+
+
+def _strip_known_prefix(text: str, name: str, *, affiliation: bool) -> str:
+    """剥掉开头已知的作者/机构名；允许名字前粘着 1~2 位数字上标。"""
+    if not text or not name:
+        return text
+    ends: list[tuple[int, int]] = []
+    if text.startswith(name):
+        ends.append((0, len(name)))
+    m = re.match(r"^\d{1,2}(?=\S)", text)
+    if m and text[m.end():].startswith(name):
+        ends.append((m.end(), m.end() + len(name)))
+    for _start, end in ends:
+        if end < len(text) and text[end].isalnum():
+            continue  # 不能把 "Department of Computer Science" 截在更长的词中间
+        rest = text[end:]
+        if affiliation and re.match(
+            r"^\s+(?:[A-Z]|(?:and|of|for|at|in|on|de|du|des|von|van|der|den)\b)", rest
+        ):
+            continue  # 后面还有同一机构的后续词，整段留给摘要剥离的保守规则
+        return rest.lstrip(_AUTHOR_TRIM)
+    return text
+
+
+def _strip_title_prefix(text: str, title_key: str) -> str:
+    if not title_key:
+        return text
+    toks = text.split()
+    acc = ""
+    for i, tok in enumerate(toks):
+        piece = re.sub(r"\s+", "", tok).lower()
+        if not piece:
+            continue
+        candidate = acc + piece
+        if candidate == title_key:
+            return " ".join(toks[i + 1:]).lstrip(_AUTHOR_TRIM)
+        if title_key.startswith(candidate):
+            acc = candidate
+            continue
+        if i == 0 and piece.startswith(title_key):
+            return " ".join(toks[1:]).lstrip(_AUTHOR_TRIM)
+        break
+    return text
+
+
+def _strip_leading_email_block(text: str) -> tuple[str, bool]:
+    """剥掉开头的邮箱块；兼容 `{a, b}@x` 被 PDF 拆成多个 token 的情形。"""
+    toks = text.split()
+    if not toks:
+        return text, False
+    first = toks[0]
+    if not ("@" in first or "{" in first or first.endswith((",", ";"))):
+        return text, False
+    i = 0
+    in_brace = False
+    saw_at = False
+    first_at = -1
+    first_at_tok = ""
+    while i < len(toks) and i < 16:
+        tok = toks[i]
+        if in_brace:
+            if "}" in tok:
+                in_brace = False
+                if "@" in tok:
+                    if not saw_at:
+                        first_at, first_at_tok = i, tok
+                    saw_at = True
+            i += 1
+            continue
+        if "{" in tok:
+            if "}" not in tok:
+                in_brace = True
+            if "@" in tok:
+                if not saw_at:
+                    first_at, first_at_tok = i, tok
+                saw_at = True
+            i += 1
+            continue
+        if "@" in tok:
+            if not saw_at:
+                first_at, first_at_tok = i, tok
+            saw_at = True
+            i += 1
+            continue
+        if saw_at:
+            if re.fullmatch(r"\.[A-Za-z]{2,}[,;]?", tok):
+                i += 1
+                continue
+            break
+        core = tok.strip(",;:{}")
+        if core and re.fullmatch(r"[A-Za-z0-9._+'–-]+", core) and (
+            core[0].islower() or core[0].isdigit() or tok.endswith((",", ";"))
+        ):
+            i += 1
+            continue
+        break
+    if not saw_at:
+        return text, False
+    # 没有前导 `{` / `@` 的残尾（"v-xiangz, v-shren, jiansun}@…"）要更谨慎：
+    # 邮箱 token 带 `}`，或前面至少有两个逗号分隔的本地名 token，才确认是作者邮箱。
+    if "@" not in first and "{" not in first:
+        if "}" not in first_at_tok and first_at < 2:
+            return text, False
+    return " ".join(toks[i:]), True
+
+
+def _strip_footnote_number(text: str) -> tuple[str, bool]:
+    """摘要开头孤立的脚注编号（"1 The leading…"）。"""
+    m = re.match(r"^\d{1,2}[.)]?\s+(?=[A-Z])", text)
+    if not m:
+        return text, False
+    rest = text[m.end():]
+    if len(rest.split()) < 2:
+        return text, False
+    return rest, True
+
+
+def _strip_leading_author_region(text: str, names: list[str]) -> tuple[str, bool]:
+    """保守剥离未知作者/机构串：必须带角标/邮箱/编号证据，且停在正文句首之前。
+
+    只在前缀全部是作者区形状、且前缀里有确定证据时才动手；前缀末尾是普通
+    Title Case 单词时拒绝剥离（"Large Language Models are…" 这类正文开头），
+    带数字上标的机构串（"3Independent Researcher 4UC San Diego"）除外。
+    """
+    toks = text.split()
+    if len(toks) < 3:
+        return text, False
+    for i in range(1, len(toks)):
+        if not _prefix_is_blob(toks[:i]):
+            return text, False
+        if not _starts_sentence(toks, i):
+            continue
+        prefix = toks[:i]
+        if len(prefix) < 2 or not _has_author_evidence(prefix):
+            return text, False
+        numbered = _numbered_affiliations(prefix)
+        if (
+            _titlecase_word(toks[i - 1])
+            and not numbered
+            and not _ends_with_known(prefix, names)
+        ):
+            return text, False
+        return " ".join(toks[i:]), True
+    return text, False
+
 
 def _strip_author_blob(text: str, authors, affiliations, title: str = "") -> str:
     """把摘要开头粘着的「作者 / 机构 / 邮箱 / 标题连写 / 角标」一层层剥掉。
@@ -97,25 +390,32 @@ def _strip_author_blob(text: str, authors, affiliations, title: str = "") -> str
     再后面是邮箱块、又是机构 —— 实测 v1 那份有 8 个作者 + 4 个机构 + 一组邮箱，
     分步各跑一次只能剥掉最外面一层。
 
-    判据全部是"确定的事实"（已知名字、已知机构、标题本身、含 @ 的 token），
-    不做"这看起来像人名"这类猜测 —— 猜错会把摘要开头吃掉。
+    判据分两类：确定事实（已知作者/机构、标题本身、含 @ 的邮箱块、连续数字
+    角标、已知机构词的整词/分词匹配），以及一条保守扩展规则 —— 未知作者/机构
+    串必须同时满足「前缀全部是专名/角标/邮箱形状」「含角标或编号证据」
+    「停在像正文句首的词之前」。拿不准就不剥，宁可留一点残留也不吃掉摘要正文。
     """
-    names = [n.strip() for n in (list(authors or []) + list(affiliations or []))
-             if n and n.strip()]
+    author_names = sorted(
+        {n.strip() for n in (authors or []) if n and n.strip()},
+        key=len, reverse=True,
+    )
+    affil_names = sorted(
+        {n.strip() for n in (affiliations or []) if n and n.strip()},
+        key=len, reverse=True,
+    )
     title_key = re.sub(r"\s+", "", (title or "")).lower()
     for _ in range(40):
         before = text
-        for name in names:
-            if text.startswith(name):
-                text = text[len(name):].lstrip(" ,;·-∗†‡*")
-        if title_key:
-            head = text.split(" ", 1)[0]
-            if head and re.sub(r"\s+", "", head).lower().startswith(title_key):
-                text = text[len(head):].lstrip(" ,;·-∗†‡*")
-        toks = text.split()
-        if toks and any(m in toks[0] for m in ("@", "{", "}", "∗", "†", "‡", "*")):
-            text = " ".join(toks[1:])
-        text = text.lstrip("∗†‡*·,; {")
+        text = text.lstrip(_AUTHOR_TRIM)
+        for name in author_names:
+            text = _strip_known_prefix(text, name, affiliation=False)
+        for name in affil_names:
+            text = _strip_known_prefix(text, name, affiliation=True)
+        text = _strip_title_prefix(text, title_key)
+        text, _ = _strip_leading_email_block(text)
+        text, _ = _strip_footnote_number(text)
+        text, _ = _strip_leading_author_region(text, author_names + affil_names)
+        text = text.lstrip(_AUTHOR_TRIM)
         if text == before:
             break
     return text
@@ -224,6 +524,7 @@ class Paper:
     _refs: list | None = field(default=None, repr=False)
     _visuals: object | None = field(default=None, repr=False)
     _formulas: object | None = field(default=None, repr=False)
+    _code_links: list | None = field(default=None, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
@@ -238,6 +539,20 @@ class Paper:
                 if self._fingerprint is None:
                     self._fingerprint = shingles(" ".join(c.text for c in self.chunks))
         return self._fingerprint
+
+    @property
+    def code_links(self) -> list:
+        """正文里检出的公开代码仓库链接（懒抽取 + 缓存）。
+
+        抽取规则见 `app.reproducibility`：排除参考文献块，只认 github.com/owner/repo。
+        """
+        if self._code_links is None:
+            with self._lock:
+                if self._code_links is None:
+                    from app.reproducibility import extract_code_links
+
+                    self._code_links = extract_code_links(self.chunks)
+        return self._code_links
 
     @property
     def references(self) -> list:
@@ -378,6 +693,19 @@ class PaperRegistry:
                 # 每次启动都重算一遍纯属浪费（541 页教材那趟要读首页）。
                 no_front = "authors" not in meta or "affiliations" not in meta
                 front = _front_matter(pdf_path) if no_front else None
+                authors = meta.get("authors") if not no_front else front.authors
+                affiliations = meta.get("affiliations") if not no_front else front.affiliations
+                # 摘要同理：判据是键在不在。老 sidecar 没有这一栏，就地补算；
+                # 新 sidecar 即使摘要为空串也算写过了，不再重算。
+                has_abstract = "abstract" in meta
+                if has_abstract:
+                    abstract = meta.get("abstract") or ""
+                else:
+                    abstract = _abstract_of(chunks, authors, affiliations, title)
+                if abstract:
+                    # sidecar 里存的可能是旧剥离规则算出的摘要：读入时按当前规则再剥
+                    # 一遍，只改内存不回写，避免破坏「第二次启动不重写 sidecar」的约定。
+                    abstract = _strip_author_blob(abstract, authors, affiliations, title)
                 paper = Paper(
                     id=meta["id"],
                     filename=filename,
@@ -394,20 +722,14 @@ class PaperRegistry:
                     or self._arxiv_version(pdf_path, filename),
                     arxiv_date=meta.get("arxiv_date") or self._arxiv_date(pdf_path),
                     scanned=bool(meta.get("scanned", False)) or self._is_scanned(pdf_path),
-                    authors=meta.get("authors") if not no_front else front.authors,
-                    affiliations=meta.get("affiliations")
-                    if not no_front
-                    else front.affiliations,
+                    authors=authors,
+                    affiliations=affiliations,
                     # 摘要同样是后加的字段：老 sidecar 没有就地补算。
                     # 从**已经切好的块**里取，不额外读版面 —— 启动时重建 15 篇也只多几毫秒。
-                    abstract=meta.get("abstract") or _abstract_of(
-                        chunks,
-                        meta.get("authors") if not no_front else front.authors,
-                        meta.get("affiliations") if not no_front else front.affiliations,
-                    ),
+                    abstract=abstract,
                 )
                 self._papers[paper.id] = paper
-                if no_front or "abstract" not in meta or (paper.title, paper.arxiv_version, paper.scanned, paper.arxiv_date) != (
+                if no_front or not has_abstract or (paper.title, paper.arxiv_version, paper.scanned, paper.arxiv_date) != (
                     meta.get("title"),
                     meta.get("arxiv_version") or 0,
                     bool(meta.get("scanned", False)),
@@ -589,6 +911,7 @@ class PaperRegistry:
                     "title_v": TITLE_SCHEMA,
                     "authors": paper.authors,
                     "affiliations": paper.affiliations,
+                    "abstract": paper.abstract,
                     "pages": paper.pages,
                     "uploaded_at": paper.uploaded_at,
                     "created_at": paper.created_at,

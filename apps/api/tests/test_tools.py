@@ -69,6 +69,7 @@ def _fake_fetch(body: bytes, calls: list[str] | None = None):
 def client():
     # 只挂工具路由，不依赖 main.py 的挂载顺序；路径本身就是接口契约的一部分
     from fastapi import FastAPI
+
     from app.api.routers.tools import router
 
     app = FastAPI()

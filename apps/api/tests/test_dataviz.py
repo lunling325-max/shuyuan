@@ -26,7 +26,7 @@ from app.analysis.csv_table import (
     CsvFormatError,
     parse_csv,
 )
-from app.api.routers.dataviz import build_caption, router, validate_caption
+from app.api.routers.dataviz import router, validate_caption
 
 
 @pytest.fixture()

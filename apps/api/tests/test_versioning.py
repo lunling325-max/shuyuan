@@ -296,9 +296,8 @@ def test_arxiv_stamp_never_leaks_into_the_diff():
     留着它，每份论文对比都会凭空多出一条"删除 arXiv:1706.03762v1 [cs.CL] 12 Jun 2017"，
     而且它还会被当成章节名，让那条改动挂在 "arXiv:..." 名下。
     """
-    from app.versioning import diff_versions
-
     from app.parsing.chunker import ARXIV_STAMP
+    from app.versioning import diff_versions
 
     diff = diff_versions(PDF_V1, PDF_V7)
     for c in diff.changes:

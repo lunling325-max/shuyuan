@@ -18,7 +18,7 @@ import json
 import sys
 import urllib.request
 
-DEFAULT_SERVER = "http://101.37.190.214:8017"
+DEFAULT_SERVER = "http://43.142.244.119"
 
 
 def fetch(server: str) -> list[dict]:

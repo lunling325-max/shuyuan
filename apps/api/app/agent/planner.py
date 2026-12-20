@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -67,10 +69,19 @@ FINISH_TOOL = {
         "parameters": {
             "type": "object",
             "properties": {
-                "answer": {"type": "string", "description": "中文结论，不要粘贴原文引用"},
+                "answer": {
+                    "type": "string",
+                    "description": (
+                        "中文结论，不要粘贴原文引用；任务要求列出清单时，"
+                        "把观测中的相关条目逐条列全。"
+                    ),
+                },
                 "evidence": {
                     "type": "array",
-                    "description": "本轮观测里真实出现过的证据指针",
+                    "description": (
+                        "本轮观测里真实出现过的 [paper_id #chunk_index] 证据指针；"
+                        "只有清单或元信息、没有证据块时留空数组"
+                    ),
                     "items": {
                         "type": "object",
                         "properties": {
@@ -122,8 +133,13 @@ DECIDE_SYSTEM_PROMPT = """你是科研助手 Agent 的执行器。你刚执行�
 铁律：
 - 工具名和参数必须来自给出的工具目录。
 - evidence 只能引用上面观测里真实出现过的 [paper_id #chunk_index]；
-  服务端会重新校验，编造的指针会被丢弃。
+  服务端会重新校验，编造的指针会被丢弃。观测只有清单或元信息（例如 find_code_repo、
+  list_papers、get_paper 的摘要）时，evidence 给空数组 []，不要为这些条目编造 chunk_index。
 - answer 里不要粘贴"原文引用"，引用统一放在 evidence 指针里。
+- 任务明确要求"列出 / 列举 / 有哪些 / 清单 / 全部"时，answer 必须把观测里与问题相关的
+  条目逐条完整列出（标题与观测给出的编号、地址照抄），不要只举一两个例子，也不要写
+  "完整清单可通过工具查询获取"让用户自己再查。观测被截断或工具注明另有条目未列出时，
+  在 answer 里说明还有多少条未展开。
 - 任务里出现"依据 / 原文 / 证据 / 引用"这类要求时，finish 必须带 evidence，
   而且 evidence 只能取自本轮观测；空手收尾等于没有交付任务要的东西。
 - 信息已经足够就 finish，不要为了多调工具而继续。"""
@@ -167,6 +183,8 @@ class TraceEntry:
     took_ms: int
     observation_preview: str
     dropped_reason: str | None = None
+    # 给模型决策用的完整观测（registry 已按 MAX_OBSERVATION_CHARS 截断）；API 只暴露 preview
+    observation_full: str = ""
 
 
 @dataclass(slots=True)
@@ -449,7 +467,7 @@ def _decision_user(
             f"[{entry.step}] {entry.tool}({args_to_json(entry.args)}) -> "
             f"{'成功' if entry.ok else '失败'}"
         )
-        lines.append(entry.observation_preview or "（无观测）")
+        lines.append(entry.observation_full or entry.observation_preview or "（无观测）")
         lines.append("")
 
     dropped = [entry for entry in trace if entry.step <= 0]
@@ -662,6 +680,89 @@ def task_requires_evidence(task: str) -> bool:
     return any(hint in (task or "") for hint in EVIDENCE_HINTS)
 
 
+def _cap_answer(text: str, limit: int = MAX_ANSWER_CHARS) -> str:
+    """回答截断保留换行：清单型回答需要一行一条，压成一行会难读。"""
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    cut = head.rfind("\n")
+    if cut >= limit * 3 // 4:
+        head = head[:cut]
+    return head + "\n…（回答过长，已截断）"
+
+
+_LIST_TOOLS = frozenset({"find_code_repo", "list_papers"})
+_LIST_INTENT_HINTS = (
+    "列出", "列举", "列一下", "清单", "哪些", "有哪些", "全部", "所有", "list", "which",
+)
+
+
+def _task_requests_list(task: str) -> bool:
+    text = (task or "").lower()
+    return any(hint in text for hint in _LIST_INTENT_HINTS)
+
+
+def _norm_text(value: str) -> str:
+    # 论文标题里常见 ﬁ/ﬃ 连字，模型常改写成普通字母；统一 NFKC 后再比较
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def _observation_rows(text: str) -> list[tuple[str, str]]:
+    """从 find_code_repo / list_papers 的观测里取出 (paper_id, title)。"""
+    rows: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for line in (text or "").splitlines():
+        match = re.search(r"paper_id=([0-9A-Za-z_-]+)", line)
+        if match:
+            paper_id = match.group(1)
+            title_match = re.search(r"《(.*?)》", line)
+            title = title_match.group(1) if title_match else ""
+        else:
+            match = re.match(r"^- ([0-9A-Za-z_-]+) \| (.*?) \|", line)
+            if not match:
+                continue
+            paper_id, title = match.group(1), match.group(2)
+        if paper_id in seen:
+            continue
+        seen.add(paper_id)
+        rows.append((paper_id, title))
+    return rows
+
+
+def _complete_list_answer(task: str, answer: str, trace: list[TraceEntry]) -> str:
+    """清单型任务模型只举几例时，用工具观测补全清单。
+
+    为什么不能只靠提示词：观测在 280 字符预览里被截断时模型确实只看见两例
+    （2026-12-20 线上实测），但即使上下文完整，模型也仍可能写"其余可再查询"。
+    这里只在任务明确要清单、且模型回答覆盖不到观测半数条目时追加完整观测；
+    观测本身已有条数上限与截断说明，不额外扩写。
+    """
+    if not _task_requests_list(task) or not answer.strip():
+        return answer
+    candidates = [
+        entry for entry in trace
+        if entry.step > 0 and entry.ok and entry.tool in _LIST_TOOLS
+    ]
+    if not candidates:
+        return answer
+    entry = candidates[-1]
+    observation = (entry.observation_full or entry.observation_preview).strip()
+    rows = _observation_rows(observation)
+    if len(rows) < 3 or not observation:
+        return answer
+    normalized_answer = _norm_text(answer)
+    covered = 0
+    for paper_id, title in rows:
+        title_norm = _norm_text(title)
+        if paper_id in answer or (title_norm and title_norm in normalized_answer):
+            covered += 1
+    if covered * 2 >= len(rows):
+        return answer
+    if observation in answer:
+        return answer
+    return f"{answer.rstrip()}\n\n工具返回的完整清单：\n{observation}"
+
+
 def _take_batch(queue: list[PlanStep], budget: int) -> list[PlanStep]:
     """从队首取一批可以并发执行的步骤。
 
@@ -771,6 +872,7 @@ def run_task(
                     observation_preview=truncate(
                         outcome.summary, MAX_PREVIEW_CHARS
                     ),
+                    observation_full=outcome.summary,
                     dropped_reason=outcome.dropped_reason or None,
                 )
             )
@@ -876,11 +978,10 @@ def run_task(
         )
 
     has_model_answer = finish_answer is not None and bool(finish_answer.strip())
-    answer = (
-        truncate(finish_answer, MAX_ANSWER_CHARS)
-        if has_model_answer
-        else _local_answer(trace)
-    )
+    raw_answer = finish_answer if has_model_answer else _local_answer(trace)
+    answer = _cap_answer(raw_answer, MAX_ANSWER_CHARS)
+    answer = _complete_list_answer(task, answer, trace)
+    answer = _cap_answer(answer, MAX_ANSWER_CHARS)
 
     # 模型给指针就只信它给的；模型没给最终结论（降级/到顶/空字符串）时，
     # 自动挂上本轮排名最靠前的观测证据，至少让结论可点回原文。

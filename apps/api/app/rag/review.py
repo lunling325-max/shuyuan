@@ -70,7 +70,8 @@ SYSTEM_PROMPT = """你是严谨的科研综述助手。铁律：
 3. sections 至少 3 个、最多 6 个，且必须包含一个 heading 为「研究空白」的章节。
 4. 对每条 future idea 判断 status：open=尚未被后续论文解决；solved=已被库里其他论文解决或覆盖。
 5. why 用一句话说明判断依据（提到是哪篇论文、哪类方法即可），不要空着。
-6. 只输出 JSON，不要任何解释文字：
+6. 多个方向实质相同时只写一条：把各自的证据编号都放进 evidence，why 写共同依据；方向确实不同才分开列。
+7. 只输出 JSON，不要任何解释文字：
 {"sections": [{"heading": "研究现状", "points": [{"text": "要点", "evidence": [1, 3]}]}],
  "future": [{"idea": "值得继续探索的方向", "status": "open", "evidence": [2], "why": "一句话依据"}]}"""
 
@@ -120,6 +121,7 @@ class FutureIdea:
     status: str = "open"
     evidence: list[int] = field(default_factory=list)
     why: str = ""
+    merged: int = 1  # 这条方向由几条同方向条目合并而来；1 = 未合并
 
 
 @dataclass(slots=True)
@@ -389,6 +391,51 @@ def _parse_future(
     return ideas
 
 
+# 模型偶尔会把同一方向换个说法写两遍。提示词里已经要求合并，这里再按字面做一道
+# 确定性的近重复合并：字符二元组的包含系数 >= 0.8 视为同一方向（较短的一条几乎
+# 被较长的一条覆盖）。阈值偏高是故意的 —— 两个方向共享"稀疏注意力"四个字很常见，
+# 误合并会把两条不同的方向压成一条，比漏合并更难发现。
+DEDUPE_CONTAINMENT = 0.8
+
+
+def _idea_grams(text: str) -> set[str]:
+    flat = re.sub(r"[^\w\u4e00-\u9fff]+", "", (text or "").lower())
+    return {flat[i : i + 2] for i in range(len(flat) - 1)} or ({flat} if flat else set())
+
+
+def _containment(a: set[str], b: set[str]) -> float:
+    if not a or not b:
+        return 0.0
+    return len(a & b) / min(len(a), len(b))
+
+
+def _dedupe_future(ideas: list[FutureIdea]) -> list[FutureIdea]:
+    """合并同方向的 Future Work 条目：证据取并集，状态按"任一条仍 open 即 open"。"""
+    kept: list[FutureIdea] = []
+    grams: list[set[str]] = []
+    for idea in ideas:
+        current = _idea_grams(idea.idea)
+        target = None
+        for i, existing in enumerate(grams):
+            if _containment(current, existing) >= DEDUPE_CONTAINMENT:
+                target = i
+                break
+        if target is None:
+            kept.append(idea)
+            grams.append(current)
+            continue
+        base = kept[target]
+        base.evidence = sorted(set(base.evidence) | set(idea.evidence))
+        base.merged += max(idea.merged, 1)
+        if idea.status == "open":
+            base.status = "open"
+        if len(idea.idea) > len(base.idea):
+            base.idea = idea.idea
+        if idea.why and idea.why not in base.why:
+            base.why = f"{base.why}；{idea.why}" if base.why else idea.why
+    return kept[:MAX_FUTURE]
+
+
 def _raw_future(
     excerpts: Sequence[tuple["Paper", object]],
 ) -> list[FutureIdea]:
@@ -486,7 +533,7 @@ def build_review(
             "已降级为原文证据与原文摘录。",
         )
 
-    future = _parse_future(raw, by_n)
+    future = _dedupe_future(_parse_future(raw, by_n))
     note = ""
     if not future:
         # 模型没给未来方向：原文摘录仍然比空白有用，但必须说清它没经过判断

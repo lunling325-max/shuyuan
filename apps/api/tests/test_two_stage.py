@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 import app.rag.query as Q
 from app.parsing.chunker import Chunk
 from app.rag.query import retrieve
