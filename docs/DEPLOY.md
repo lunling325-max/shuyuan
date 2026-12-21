@@ -155,10 +155,26 @@ Dockerfile 第 10 步下载公式 OCR 模型约 20 分钟（encoder 87.5 MB，�
 
 ## 6. 灌几篇文献（可选，但演示前必做）
 
-两条都行：
+Compose 已将宿主机 `./pdf` 以只读方式挂载到容器 `/app/pdf`，服务启动后自动扫描该目录并在后台灌入文献库，
+不阻塞启动与 `/api/health`。把 PDF 放进服务器项目目录下的 `pdf/` 后重建或重启容器即触发自动加载：
 
-- 界面上点「＋ 上传 PDF」；
-- 或者从开发机批量灌（`--server` 指向公网地址）：
+```bash
+mkdir -p pdf && cp /path/to/*.pdf pdf/
+sudo docker compose up -d --force-recreate api
+```
+
+宿主机 `pdf/` 不存在时 Docker 会创建空目录，扫描结果为空，服务照常运行。
+已入库的文件按内容哈希跳过，重复重启不会重复解析。
+需要关闭自动加载时，在 `.env` 中写入以下一行后执行 `--force-recreate`：
+
+```
+PDF_AUTOLOAD=0
+```
+
+也可沿用以下两种手动方式：
+
+- 界面上点击「＋ 上传 PDF」；
+- 从开发机批量灌（`--server` 指向公网地址）：
 
 ```bash
 uv run python scripts/seed_demo.py --server http://43.142.244.119/

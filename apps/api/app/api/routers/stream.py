@@ -57,7 +57,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api import deps
 from app.api.schemas import QARequest
 from app.guardrails.citation import verify_claims
-from app.rag.answer import SYSTEM_PROMPT
+from app.rag.answer import SYSTEM_PROMPT, augment_table_evidence
 from app.rag.query import expand_query, retrieve
 from app.retrieval.dense_switch import dense_for
 from app.rag.streaming import (
@@ -107,6 +107,7 @@ def _prepare(paper, req: QARequest):
             trace=trace,
             dense=dense_for(paper),
         )
+        hits = augment_table_evidence(req.question, hits, paper.bm25.chunks)
         return queries, hits, None, trace
     except Exception:  # noqa: BLE001 —— 检索/词法索引的异常类型不可枚举
         # 不把异常细节发给前端：可能含内部路径或索引实现细节。

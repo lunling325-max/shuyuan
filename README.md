@@ -45,10 +45,11 @@ uv run uvicorn app.api.main:app --reload --port 8017
 不联网、不调模型，18 题开发集 Hit@1 88.9% / Hit@3 94.4%，13 题留出集 92.3%；
 和模型改写合并后开发集 Hit@3 100%、留出集 13/13（§4.3、E-028）。
 
-手边先放几篇 PDF，有两种加进去的办法：
+手边先放几篇 PDF，有三种加进去的办法：
 
 - 界面右上角「＋ 上传 PDF」，一篇篇加；
-- 或者把 PDF 放进仓库根的 `pdf/`，再 `uv run python scripts/seed_demo.py` 批量灌进去。
+- 把 PDF 放进仓库根的 `pdf/`，服务启动后自动扫描该目录并在后台灌入（设 `PDF_AUTOLOAD=0` 可关闭）；
+- 手动执行 `uv run python scripts/seed_demo.py` 批量灌入，或用 `uv run python scripts/load_testcases.py` 导入官方用例。
 
 手边一篇论文都没有的话，从 arXiv 下任意一篇 PDF 即可；演示里用的那份是
 `https://arxiv.org/pdf/1706.03762v7`（Transformer），扫描件对照用的是同一篇的
@@ -201,22 +202,40 @@ prototype/     mockup.html    设计稿（对照用，不接数据）
 ## 测试
 
 ```bash
-cd apps/api && uv run pytest -q     # 668 项
+cd apps/api && uv run pytest -q     # 821 项
 ```
 
 其中一部分用例要读真实的演示论文（`pdf/` 不进仓库，见 `.gitignore`，本轮 17 份约 65 MB；
 用例按文件名找，需要哪几个写在各测试模块顶部的路径常量里）。
 缺少这些文件时，相应用例自动 skip 并写明缺少的文件，不会整体失败；
-把 PDF 放进仓库根的 `pdf/` 之后是 **`668 passed`**（2026-12-20 实测）；干净克隆缺少 `pdf/` 时实测 324 passed / 344 skipped。
+把 PDF 放进仓库根的 `pdf/` 之后是 **`821 passed`**（2026-12-21 实测）；干净克隆缺少 `pdf/` 时实测 453 passed / 368 skipped。
+
+干净克隆缺少 `pdf/` 时，运行下面的脚本下载 arXiv 公开论文：
+
+```bash
+uv run python scripts/fetch_demo_pdfs.py --list      # 打印可下载清单
+uv run python scripts/fetch_demo_pdfs.py --dry-run   # 只列出下载计划
+uv run python scripts/fetch_demo_pdfs.py             # 下载并校验，默认写入仓库根 pdf/
+```
+
+脚本读取 `docs/PAPER-SOURCES.md` 中记录了 arXiv 来源与 sha256 的 15 份论文，逐份核对
+sha256、`%PDF-` 文件头与尾部 `%%EOF` 后原子写入；已存在且哈希一致的文件跳过，哈希
+不一致的文件保留原样并报错退出。自动下载清单覆盖 arXiv 来源的 15 份；
+`1706.03762v1_scan.pdf`（来源待确认）与 `UnderstandingDeepLearning_02_09_26_C.pdf`
+（GitHub release 来源）需要手动放入 `pdf/`。
 
 CI 配置在 `.github/workflows/ci.yml`：每次 push 与 pull request 运行 `ruff check app tests`
-（`select = E4/E7/E9/F/I`，`line-length = 100`）与 `pytest -q`。
+（`select = E4/E7/E9/F/I`，`line-length = 100`）与 `pytest -q`；测试前先运行
+`scripts/fetch_demo_pdfs.py` 下载演示 PDF，该步骤失败时继续执行测试，缺失 PDF 的用例自动 skip。
 
 本轮新增的运维与评测脚本：
 
 - `scripts/smoke_remote.sh`：线上冒烟 5 项（`/api/health` 数据、`/api/papers` 的 `code_links`、`/api/agent/tools` 含 `find_code_repo`、首页关键字、KaTeX 静态资源）；
 - `scripts/load_testcases.py`：把 `06-官方测试用例/` 的四份文件逐份上传并调用 `scripts/check_testcases.py` 核对，`--dry-run` 只列文件；
-- `scripts/eval_review_dedupe.py`：综述 Future Work 去重评测（线上 3 个主题 + 4 组确定性对照）。
+- `scripts/eval_review_dedupe.py`：综述 Future Work 去重评测（线上 3 个主题 + 4 组确定性对照）；
+- `scripts/run_evals.py`：一条命令依次跑检索、QA、Agent、多跳、综述去重五类评测（默认线上地址，可 `--skip-*`）；
+- `scripts/eval_fusion.py`：BM25 与向量通道的 RRF / 加权融合对照（18 题，结果文件 `build/eval-fusion.*`）；
+- `scripts/eval_repeat.py`：多轮重复采样评测（QA / Agent / 多跳，可配轮数），输出各轮通过数与不稳定题清单。
 
 覆盖：切块的边界条件、BM25 排序与单复数归并、RRF 去重、守卫的三级匹配、
 Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资料库恢复、

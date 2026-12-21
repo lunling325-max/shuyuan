@@ -21,18 +21,29 @@
   --surface-2:#ffffff;
   --ink-1:#0b0b0b;
   --ink-2:#52514e;
-  --ink-3:#898781;
+  /* 辅助文字对 surface-0/1/2 的对比度 ≥ 5.2:1（原 #898781 只有 3.4:1） */
+  --ink-3:#6b6963;
   --hair:#e1e0d9;
   --axis:#c3c2b7;
   --ring:rgba(11,11,11,.10);
-  --s1:#2a78d6;
+  /* --s1 用于描边、图元与填充；--s1-ink 用于文字；--s1-btn 保证白字按钮 ≥ 4.5:1 */
+  --s1:#2773d0;
+  --s1-ink:#2773d0;
+  --s1-btn:#2773d0;
   --s2:#eb6834;
   --s3:#1baf7a;
   --warn:#fab219;
+  --warn-ink:#8a5d00;
   --crit:#d03b3b;
   --good:#0ca30c;
+  --good-ink:#0a7a0a;
+  --ok:#1a7f4b;
+  --link:var(--s1-ink);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --bg-2:#f4f3ef;
   --wash:rgba(42,120,214,.14);
   --shadow:0 1px 2px rgba(11,11,11,.05), 0 8px 24px rgba(11,11,11,.06);
+  --r-sm:6px; --r-md:9px; --r-lg:12px;
   /* 版本差异的增/删/改写标记色，专供 12px 文字，见 .kind 的说明 */
   --diff-add:#0a7a0a;
   --diff-del:#c0392b;
@@ -45,13 +56,20 @@
   --surface-2:#232322;
   --ink-1:#f0efec;
   --ink-2:#c3c2b7;
-  --ink-3:#898781;
+  /* 深色卡片 #232322 上的辅助文字：原 #898781 为 4.38:1，略低于 4.5 */
+  --ink-3:#9c9a92;
   --hair:#2c2c2a;
   --axis:#383835;
   --ring:rgba(255,255,255,.10);
-  --s1:#3987e5;
+  --s1:#428ee8;
+  --s1-ink:#5299ee;
+  --s1-btn:#2a70c8;
   --s2:#d95926;
   --s3:#199e70;
+  --warn-ink:var(--warn);
+  --good-ink:#3fbf3f;
+  --ok:#3fbf3f;
+  --bg-2:#131312;
   --wash:rgba(57,135,229,.22);
   --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
   /* 深色下必须提亮：--crit 在这里只有 3.27:1，12px 的字读不动 */
@@ -85,7 +103,7 @@ body{
 :focus-visible{
   outline:2px solid var(--s1);
   outline-offset:2px;
-  border-radius:6px;
+  border-radius:var(--r-sm);
 }
 button:focus:not(:focus-visible){outline:none}
 /* hidden 属性必须压过 table-row 之类的作者样式 */
@@ -112,11 +130,14 @@ button{font:inherit;color:inherit;cursor:pointer}
 /* 图标是内联 SVG：底色取 currentColor（跟主题走），镜片与笔画固定白色。
    22px 下只保留三个形状——镜圈、镜柄、被框住的那一行，再多就糊成一团。 */
 .brand .dot svg{width:22px;height:22px;display:block}
-/* 横向放不下就滚：宁可滑一下，也不让 tab 压到右边的主题按钮 */
-nav{display:flex;gap:2px;margin-left:6px;overflow-x:auto;scrollbar-width:none}
+/* 横向放不下就滚：宁可滑一下，也不让 tab 压到右边的主题按钮。
+   上下留 5px 内边距：overflow-x:auto 会把垂直方向也裁掉，
+   没有内边距时键盘焦点的 outline 在 tab 上沿/下沿会被切掉。 */
+nav{display:flex;gap:2px;margin-left:6px;padding:5px 6px;overflow-x:auto;scrollbar-width:none;
+  overscroll-behavior-x:contain}
 nav::-webkit-scrollbar{display:none}
 nav button{
-  border:0;background:none;padding:7px var(--sp-3);border-radius:8px;
+  border:0;background:none;padding:7px var(--sp-3);border-radius:var(--r-md);
   color:var(--ink-2);font-size:var(--fs-sm);white-space:nowrap;flex:none;
   text-align:center;
 }
@@ -127,14 +148,17 @@ nav button{
   nav button{min-width:76px}
 }
 nav button:hover{background:var(--ring)}
+nav button:active{background:var(--axis)}
 nav button[aria-selected="true"]{background:var(--wash);color:var(--ink-1);font-weight:600}
 .spacer{flex:1}
 .iconbtn{
-  border:1px solid var(--hair);background:var(--surface-2);border-radius:8px;
+  border:1px solid var(--hair);background:var(--surface-2);border-radius:var(--r-md);
   padding:6px 11px;font-size:var(--fs-sm);color:var(--ink-2);
   display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none;
+  transition:border-color .12s ease,background-color .12s ease;
 }
-.iconbtn:hover{border-color:var(--axis)}
+.iconbtn:hover{border-color:var(--axis);background:var(--surface-0)}
+.iconbtn:active{background:var(--ring)}
 
 /* ============ 视图 ============ */
 .view{display:none;padding:20px 24px 32px}
@@ -143,36 +167,45 @@ nav button[aria-selected="true"]{background:var(--wash);color:var(--ink-1);font-
 .view.fill.active{display:block}
 
 h1{font-size:var(--fs-xl);margin:0 0 2px;letter-spacing:-.015em}
-.sub{color:var(--ink-3);font-size:var(--fs-sm);margin:0 0 16px}
+.sub{color:var(--ink-3);font-size:var(--fs-sm);margin:0 0 16px;line-height:1.6}
+/* 说明/空态/辅助行统一用这一档：此前 .note 没有全局定义，空态文字和正文同色同字号 */
+.note{color:var(--ink-3);font-size:var(--fs-sm);line-height:1.6}
 
 .card{
   background:var(--surface-1);border:1px solid var(--hair);
-  border-radius:12px;box-shadow:var(--shadow);
+  border-radius:var(--r-lg);box-shadow:var(--shadow);
 }
 .pad{padding:16px}
 
 /* ============ 文献库 ============ */
 .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:16px}
 .btn{
-  border:1px solid var(--hair);background:var(--surface-2);border-radius:9px;
+  border:1px solid var(--hair);background:var(--surface-2);border-radius:var(--r-md);
   padding:var(--sp-2) 14px;font-size:var(--fs-sm);display:inline-flex;gap:7px;align-items:center;
   /* 按钮永远不换行、不被 flex 压窄 —— 否则中文按钮会把最后半个字挤到边框上 */
   white-space:nowrap;flex:none;
+  transition:border-color .12s ease,background-color .12s ease,filter .12s ease;
 }
-.btn:hover{border-color:var(--axis)}
+.btn:hover{border-color:var(--axis);background:var(--surface-0)}
+.btn:active:not(.primary){background:var(--ring)}
 /* 自己投过票的那个按钮要看得出来投过（再点一下就是取消） */
-.btn[aria-pressed="true"]{border-color:var(--s1);color:var(--s1);background:var(--wash)}
-.btn.primary{background:var(--s1);border-color:var(--s1);color:#fff;font-weight:560}
-.btn.primary:hover{filter:brightness(1.06)}
+.btn[aria-pressed="true"]{border-color:var(--s1);color:var(--s1-ink);background:var(--wash)}
+.btn.primary{background:var(--s1-btn);border-color:var(--s1-btn);color:#fff;font-weight:560}
+.btn.primary:hover{filter:brightness(1.06);background:var(--s1-btn)}
+.btn.primary:active{filter:brightness(.94)}
 .btn.ghost{background:none;border-color:transparent;color:var(--ink-2)}
+.btn.ghost:hover{background:var(--ring)}
 .search{
   flex:1;max-width:340px;border:1px solid var(--hair);background:var(--surface-2);
-  border-radius:9px;padding:var(--sp-2) var(--sp-3);font-size:var(--fs-sm);color:var(--ink-1);
+  border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-sm);color:var(--ink-1);
 }
+/* 文献库工具条里的「仅有代码」：和同排按钮对齐；选择器权重与 .src[aria-pressed] 相同且更靠前，
+   选中态（蓝字 + 底色）仍由后面的规则覆盖 */
+.toolbar .src{padding:var(--sp-2) 12px;border-radius:var(--r-md);font-size:var(--fs-sm);color:var(--ink-2)}
 
 .alert{
   border:1px solid var(--hair);border-left:3px solid var(--warn);
-  border-radius:11px;background:var(--surface-1);padding:14px var(--sp-4);margin-bottom:var(--sp-4);
+  border-radius:var(--r-lg);background:var(--surface-1);padding:14px var(--sp-4);margin-bottom:var(--sp-4);
   display:flex;gap:14px;align-items:flex-start;
 }
 .alert .ic{
@@ -205,8 +238,8 @@ h1{font-size:var(--fs-xl);margin:0 0 2px;letter-spacing:-.015em}
   font-family:var(--mono);color:var(--ink-2);
 }
 .batch .row .st{flex:none;font-variant-numeric:tabular-nums}
-.batch .row.ok .st{color:var(--ok,#1a7f4b)}
-.batch .row.bad .st{color:var(--warn)}
+.batch .row.ok .st{color:var(--ok)}
+.batch .row.bad .st{color:var(--warn-ink)}
 /* 「库内已有同一份文件」既不是成功也不是失败，别染成红色 */
 .batch .row.dup .st{color:var(--ink-2)}
 .batch .row .why{flex:none;max-width:52%;color:var(--ink-3)}
@@ -215,7 +248,7 @@ h1{font-size:var(--fs-xl);margin:0 0 2px;letter-spacing:-.015em}
   background:var(--ring);color:var(--ink-2);font-variant-numeric:tabular-nums;
 }
 .chip.newer{background:rgba(12,163,12,.14);color:#0a7a0a}
-[data-theme="dark"] .chip.newer{color:var(--good)}
+[data-theme="dark"] .chip.newer{color:var(--good-ink)}
 
 table{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
 th{
@@ -246,10 +279,10 @@ tbody tr:hover{background:var(--ring)}
 /* 行内删除按钮：默认低调，进入"确认"状态才用警示色 —— 误触一下不该有任何后果 */
 .rowdel{
   border:1px solid var(--hair);background:transparent;color:var(--ink-3);
-  border-radius:6px;padding:3px 9px;font:inherit;font-size:var(--fs-xs);cursor:pointer;
+  border-radius:var(--r-sm);padding:3px 9px;font:inherit;font-size:var(--fs-xs);cursor:pointer;
 }
-.rowdel:hover{color:var(--warn);border-color:var(--warn)}
-.rowdel.confirm{color:#fff;background:var(--warn);border-color:var(--warn);font-weight:560}
+.rowdel:hover{color:var(--warn-ink);border-color:var(--warn)}
+.rowdel.confirm{color:#1a1200;background:var(--warn);border-color:var(--warn);font-weight:560}
 /* 标题按钮：只是给键盘一个落脚点，长得必须和普通标题一模一样 */
 .rowopen{
   background:none;border:0;padding:0;font:inherit;color:inherit;
@@ -266,11 +299,13 @@ tbody tr:hover{background:var(--ring)}
 /* 标签不能被压缩折行：「当前文献」在小工具条里被挤成「当前文」/「献」两行，
    看上去像排版坏了。flex 子项默认 min-width:auto 会收缩，这里明确不缩。 */
 .paper-bar .pick{flex:none;white-space:nowrap}
-.paper-bar .pick select{max-width:240px}
+/* 桌面端按可用宽度逐级放宽：长标题序列在 1440 下能显示完整（含版本与页数）；
+   1200–1300 仍回到 240px，把剩余宽度留给右侧元信息，不让它被挤成省略号 */
+.paper-bar .pick select{max-width:clamp(240px, calc(100vw - 1040px), 400px)}
 /* 一行放不下就省略文件名，不让它把工具条挤成两行 */
 .paper-bar .sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .page{
-  background:var(--surface-2);border:1px solid var(--hair);border-radius:6px;
+  background:var(--surface-2);border:1px solid var(--hair);border-radius:var(--r-sm);
   box-shadow:var(--shadow);width:100%;max-width:560px;padding:34px 30px;
   font-size:var(--fs-xs);line-height:1.62;color:#3a3a38;font-family:Georgia,"Times New Roman",serif;
 }
@@ -288,7 +323,7 @@ tbody tr:hover{background:var(--ring)}
   gap:12px;margin-top:26px;padding-top:14px;border-top:1px solid var(--hair);
   font-size:var(--fs-sm);text-align:left;
 }
-.pagenav a{color:var(--s1);text-decoration:none;border-radius:4px;padding:2px 4px}
+.pagenav a{color:var(--s1-ink);text-decoration:none;border-radius:4px;padding:2px 4px}
 .pagenav a:hover{background:var(--ring)}
 .pagenav .note{color:var(--ink-3);font-size:var(--fs-xs)}
 /* 划词翻译：按钮贴着选区下沿，浮层跟着按钮走。两层都是 position:fixed ——
@@ -296,7 +331,7 @@ tbody tr:hover{background:var(--ring)}
 .seltr-btn{
   position:fixed;z-index:60;width:34px;height:26px;padding:0;
   border:1px solid var(--ring);border-radius:6px;background:var(--surface-2);
-  color:var(--s1);font:inherit;font-size:var(--fs-xs);font-weight:600;
+  color:var(--s1-ink);font:inherit;font-size:var(--fs-xs);font-weight:600;
   box-shadow:var(--shadow);cursor:pointer;
 }
 .seltr-btn:hover{background:var(--wash)}
@@ -348,33 +383,33 @@ mark{
 /* 正文里的引用标记：可点、但不要跳成链接蓝，它首先是正文的一部分 */
 .cmark{
   border:0;background:none;padding:0 1px;font:inherit;font-size:inherit;
-  color:var(--s1);cursor:pointer;border-radius:3px;
+  color:var(--s1-ink);cursor:pointer;border-radius:3px;
 }
 .cmark:hover{background:var(--wash);text-decoration:underline}
-.cmark.flash{background:var(--warn);color:var(--ink-1)}
+.cmark.flash{background:var(--warn);color:#1a1200}
 /* 参考文献条目：key 是正文里的那个标记，跳回来靠它 */
-.refrow{padding:9px 10px;border:1px solid var(--hair);border-radius:9px;font-size:var(--fs-xs);
+.refrow{padding:9px 10px;border:1px solid var(--hair);border-radius:var(--r-md);font-size:var(--fs-xs);
   line-height:1.55;cursor:pointer;background:var(--surface-2)}
 .refrow:hover{border-color:var(--s1)}
 .refrow.flash{border-color:var(--warn);box-shadow:0 0 0 2px var(--wash)}
-.refrow .k{font-weight:700;color:var(--s1);margin-right:5px}
+.refrow .k{font-weight:700;color:var(--s1-ink);margin-right:5px}
 .refrow .raw{color:var(--ink-3);font-size:var(--fs-xs)}
 /* 图表栏：表格是行×列还原出来的真 <table>，右边留滚动条而不是压扁列宽 */
-.dwrap{overflow:auto;border:1px solid var(--hair);border-radius:9px;background:var(--surface-2)}
+.dwrap{overflow:auto;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--surface-2)}
 .dtable{border-collapse:collapse;font-size:var(--fs-xs);width:100%}
 /* 格内保留换行：booktabs 表的整个表体会被认成一格，靠分行让数字还各归各位 */
 .dtable th,.dtable td{padding:5px 8px;border-bottom:1px solid var(--hair);text-align:left;white-space:pre-line}
 .dtable th{font-weight:700;color:var(--ink-2);background:var(--wash)}
 .dtable tr:last-child td{border-bottom:0}
-.figcard{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:9px;
+.figcard{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:var(--r-md);
   border:1px solid var(--hair);background:var(--surface-2)}
 .figcard.flash{border-color:var(--warn);box-shadow:0 0 0 2px var(--wash)}
 /* 图表卡片底下那行「正文 p.3 · p.7」：从图跳回正文的入口 */
 .vrefs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;
   font-size:var(--fs-xs);color:var(--ink-3)}
 .vrefs button{
-  border:1px solid var(--hair);background:var(--surface-1);color:var(--s1);
-  border-radius:6px;padding:1px 7px;font:inherit;font-size:var(--fs-xs);cursor:pointer;
+  border:1px solid var(--hair);background:var(--surface-1);color:var(--s1-ink);
+  border-radius:var(--r-sm);padding:1px 7px;font:inherit;font-size:var(--fs-xs);cursor:pointer;
   font-variant-numeric:tabular-nums;
 }
 .vrefs button:hover{border-color:var(--s1)}
@@ -382,7 +417,7 @@ mark{
    跟 [11] 那种"跳到参考文献"区分开 —— 两者的落点在两个不同的面板 */
 .lvref{
   border:0;background:none;padding:0 1px;font:inherit;font-size:inherit;
-  color:var(--s1);cursor:pointer;border-radius:3px;
+  color:var(--s1-ink);cursor:pointer;border-radius:3px;
   border-bottom:1px dashed var(--s1);
 }
 .figcard .vcap{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-sm);font-weight:600}
@@ -402,7 +437,7 @@ mark{
    自动发等于替用户决定问什么，而"问什么"恰恰是这套系统要帮他想的部分 */
 .qa-egs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
 .qeg{
-  border:1px solid var(--hair);background:var(--surface-1);color:var(--s1);
+  border:1px solid var(--hair);background:var(--surface-1);color:var(--s1-ink);
   border-radius:999px;padding:3px 10px;font:inherit;font-size:var(--fs-xs);
   cursor:pointer;max-width:100%;text-align:left;
 }
@@ -417,26 +452,26 @@ mark{
   padding-left:9px;margin-bottom:var(--sp-2);font-variant-numeric:tabular-nums;
 }
 .cite{
-  margin-top:10px;border:1px solid var(--hair);border-radius:10px;
+  margin-top:10px;border:1px solid var(--hair);border-radius:var(--r-md);
   background:var(--surface-2);padding:10px var(--sp-3);
 }
 .cite .top{display:flex;align-items:center;gap:var(--sp-2);margin-bottom:6px}
 .cite .pg{
-  font-size:var(--fs-xs);font-weight:620;color:var(--s1);
+  font-size:var(--fs-xs);font-weight:620;color:var(--s1-ink);
   border:1px solid var(--s1);border-radius:5px;padding:0 6px;
 }
 .cite .sec{font-size:var(--fs-xs);color:var(--ink-3)}
 .cite .quote{display:block;font-size:var(--fs-xs);color:var(--ink-2);line-height:1.5;
   font-family:Georgia,serif;font-style:italic}
 .cite .go{
-  margin-top:var(--sp-2);border:0;background:none;color:var(--s1);font-size:var(--fs-xs);
+  margin-top:var(--sp-2);border:0;background:none;color:var(--s1-ink);font-size:var(--fs-xs);
   padding:0;font-weight:560;
 }
 .cite .go:hover{text-decoration:underline}
 /* 流式草稿区：虚线框 + 弱化字色 —— 它和下面的正式结论必须一眼能分开，
    否则用户会把还没校验的模型原话当成"已溯源"的答案 */
 .draft{
-  border:1px dashed var(--hair);border-radius:10px;padding:10px var(--sp-3);
+  border:1px dashed var(--hair);border-radius:var(--r-md);padding:10px var(--sp-3);
   background:var(--surface-2);
 }
 .draft .draftline{
@@ -447,7 +482,7 @@ mark{
 /* 摘要条：默认两行，点「展开」看全文 —— 长摘要不该把正文挤下去 */
 /* 公式的 LaTeX 行：等宽小字，识别出来后再换成可复制的代码块 */
 .latexrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:6px}
-.latexrow .math{flex:none;padding:2px 8px;background:var(--bg-2,#f7f8fa);border-radius:6px;
+.latexrow .math{flex:none;padding:2px 8px;background:var(--bg-2);border-radius:var(--r-sm);
   max-width:100%;overflow-x:auto;overflow-y:hidden}
 .latexrow code.latex{flex:1;min-width:0;font-size:var(--fs-xs);line-height:1.5;
   word-break:break-all;background:var(--bg-2);padding:4px 6px;border-radius:4px}
@@ -465,22 +500,47 @@ mark{
 .codekind{font-size:var(--fs-xs);font-weight:600;opacity:.7;white-space:nowrap}
 #paper-code .codekind{margin-right:4px}
 .summ .codekind{flex:none}
+#paper-code .repro-btn{
+  padding:1px 7px;font-size:var(--fs-xs);border-radius:5px;line-height:1.5;
+  background:var(--surface-2);border:1px solid var(--hair);color:var(--ink-2);
+  cursor:pointer;flex:none;white-space:nowrap;
+}
+#paper-code .repro-btn:hover{border-color:var(--axis);color:var(--ink-1)}
+#paper-code .repro-btn:disabled{opacity:.6;cursor:default}
+.repo-st{font-size:var(--fs-xs);font-weight:600;white-space:nowrap;margin-left:4px}
+.repo-st.ok{color:var(--good-ink)}
+.repo-st.bad{color:var(--warn-ink)}
+.repo-st.unk{color:var(--ink-3)}
+#paper-repro{flex-direction:column;align-items:stretch;gap:4px}
+#paper-repro .row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;min-width:0}
+#paper-repro .row .lbl{flex:none;color:var(--ink-3)}
+#paper-repro .chips{display:flex;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}
+#paper-repro .chip{text-decoration:none;max-width:100%;overflow-wrap:anywhere}
+.repro-stmts{list-style:none;margin:0;padding:0;flex:1;min-width:0}
+.repro-stmts li{display:flex;gap:6px;align-items:baseline;margin:0 0 2px;min-width:0}
+.repro-stmts .kind{flex:none;font-size:var(--fs-xs);color:var(--ink-3);white-space:nowrap}
+.repro-stmts .txt{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink-2)}
+.repro-stmts .src{flex:none;font-size:var(--fs-xs);color:var(--ink-3);white-space:nowrap}
+#paper-repro .more{background:none;border:0;padding:0;cursor:pointer;
+  color:var(--link);font:inherit;flex:none;white-space:nowrap;align-self:flex-start}
 
 .evrow{display:flex;gap:8px;align-items:baseline}
 .evrow a{flex:1;min-width:0}
 .evrow .mono{flex:none;font-variant-numeric:tabular-nums}
-.caret{color:var(--s1);animation:caret-blink 1.05s steps(1) infinite}
+.caret{color:var(--s1-ink);animation:caret-blink 1.05s steps(1) infinite}
 @keyframes caret-blink{50%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.caret{animation:none}}
 .ai .foot{border-top:1px solid var(--hair);padding:11px}
 .composer{
   display:flex;gap:var(--sp-2);align-items:center;border:1px solid var(--hair);
-  border-radius:10px;padding:7px 9px;background:var(--surface-2);
+  border-radius:var(--r-md);padding:7px 9px;background:var(--surface-2);
+  transition:border-color .12s ease,box-shadow .12s ease;
 }
+/* 输入框本身无边框，焦点环画在外层容器上（原先 input 的 outline:none 让键盘焦点完全不可见） */
+.composer:focus-within{border-color:var(--s1);box-shadow:0 0 0 3px var(--wash)}
 .composer input{flex:1;border:0;background:none;outline:none;font:inherit;font-size:var(--fs-sm);color:var(--ink-1)}
 /* 占位提示统一用 --ink-3：两个主题下都不抢焦点，也都读得清 */
 .composer input::placeholder{color:var(--ink-3);opacity:1}
-.composer .send{width:26px;height:26px;border-radius:7px;border:0;background:var(--s1);color:#fff;
+.composer .send{width:26px;height:26px;border-radius:7px;border:0;background:var(--s1-btn);color:#fff;
   display:grid;place-items:center;font-size:var(--fs-sm)}
 
 /* ============ 中英对照 ============ */
@@ -504,7 +564,7 @@ mark{
 .pick{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--ink-3)}
 .pick select{
   border:1px solid var(--hair);background:var(--surface-2);color:var(--ink-1);
-  border-radius:8px;padding:6px 8px;font:inherit;font-size:var(--fs-sm);max-width:280px;
+  border-radius:var(--r-md);padding:6px 8px;font:inherit;font-size:var(--fs-sm);max-width:280px;
 }
 .vdiff{overflow:auto;padding:0}
 .vdiff .head{
@@ -534,7 +594,7 @@ mark{
 .kind.removed,.chg .tag.delete{color:var(--diff-del)}
 .kind.reworded,.chg .tag.replace{color:var(--diff-mod)}
 
-.chg{border:1px solid var(--hair);border-radius:9px;padding:10px var(--sp-3);margin-bottom:var(--sp-2);background:var(--surface-2)}
+.chg{border:1px solid var(--hair);border-radius:var(--r-md);padding:10px var(--sp-3);margin-bottom:var(--sp-2);background:var(--surface-2)}
 .chg .top{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:var(--fs-xs);color:var(--ink-3);margin-bottom:6px}
 .chg .tag{font-weight:600}
 .chg p{
@@ -547,7 +607,7 @@ mark{
 .chg p.new::before{content:"+";color:var(--diff-add)}
 .chg .churn{font-size:var(--fs-xs);color:var(--ink-3);margin-left:auto}
 .chg .go{
-  border:0;background:none;color:var(--s1);font:inherit;font-size:var(--fs-xs);
+  border:0;background:none;color:var(--s1-ink);font:inherit;font-size:var(--fs-xs);
   font-weight:560;padding:0;white-space:nowrap;
 }
 .chg .go:hover{text-decoration:underline}
@@ -609,17 +669,18 @@ svg{width:100%;height:auto;display:block}
 /* 四块卡片已经比一屏高了：让整页往下滚，而不是每张卡各抠一条小滚动条 ——
    图被裁掉一半再让人在小窗里滚，比直接往下滚难用得多 */
 .copilot .col{overflow:visible;padding:16px}
+.copilot .cp-refs-card{grid-row:span 2}
 #view-copilot.active{overflow:auto}
 /* 中译英：左输入右输出。输入框给足高度，别让人在 3 行的框里改一整段摘要 */
 .tr-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .tr-grid textarea{
   width:100%;height:210px;resize:vertical;box-sizing:border-box;
-  border:1px solid var(--hair);border-radius:10px;background:var(--surface-2);
+  border:1px solid var(--hair);border-radius:var(--r-md);background:var(--surface-2);
   color:var(--ink-1);font:inherit;font-size:var(--fs-sm);line-height:1.65;padding:11px 12px;
 }
 .tr-grid textarea:focus{outline:2px solid var(--s1);outline-offset:-1px}
 .tr-out{
-  height:210px;overflow:auto;border:1px solid var(--hair);border-radius:10px;
+  height:210px;overflow:auto;border:1px solid var(--hair);border-radius:var(--r-md);
   background:var(--surface-2);padding:11px 12px;font-size:var(--fs-sm);line-height:1.65;
 }
 .tr-out .para{margin:0 0 10px}
@@ -638,6 +699,29 @@ svg{width:100%;height:auto;display:block}
 .review .col{overflow:auto;padding:16px}
 .agent{display:grid;grid-template-columns:1fr 1fr;gap:14px;height:100%}
 .agent .col{overflow:auto;padding:16px}
+/* 宽屏工作区：此前 .fill 的整屏高度 + grid-row:span 2 把只有一行内容的卡片也拉满，
+   空态留下大块白。只在 ≥1200px 调整栅格与对齐，窄屏保持原来的单列堆叠。 */
+@media (min-width:1200px){
+  /* 综述：输入卡按内容高，两块结果区填满剩余高度、内容多时各自滚动
+     （只作用于 #view-review；跨文献对比也复用 .review，保持原样） */
+  #view-review .review{grid-template-rows:auto minmax(0,1fr)}
+  /* 空态：左右结果区都只有一句占位说明时，卡片按内容收，不留整屏空白 */
+  #view-review .review:has(#rv-future > .note:only-child):has(#rv-refs > .note:only-child){
+    height:auto;
+    grid-template-rows:auto 260px;
+  }
+  /* Agent：两栏都按内容高度，不再把只有几行空态的规划卡拉到整屏；
+     工具箱在宽屏排两列，执行轨迹与可引用原文不必再往下滚才看得到。
+     内容多时受整屏高度约束，卡内滚动 */
+  .agent > .col{align-self:start;max-height:100%}
+  .agent #ag-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  /* Copilot：三张卡并排、各自按内容高度；引用卡不再跨两行撑出空白 */
+  .copilot{grid-template-columns:repeat(3,minmax(0,1fr));min-height:0}
+  .copilot > .col{align-self:start}
+  .copilot .cp-refs-card{grid-row:auto}
+  /* 标题下的说明行收紧一档，把更多高度让给结果 */
+  #view-review .review > .col > .sub,.agent > .col > .sub,.copilot > .col > .sub{margin-bottom:10px}
+}
 /* 计划：编号用等宽数字，工具名单独着色 —— 扫一眼就能看出"第几步、调了什么" */
 .plan{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .plan li{display:flex;gap:10px;align-items:flex-start}
@@ -647,21 +731,21 @@ svg{width:100%;height:auto;display:block}
   font-variant-numeric:tabular-nums;margin-top:1px;
 }
 .plan .body{min-width:0;flex:1}
-.plan .t{font-family:var(--mono);font-size:var(--fs-xs);color:var(--s1);font-weight:600}
+.plan .t{font-family:var(--mono);font-size:var(--fs-xs);color:var(--s1-ink);font-weight:600}
 .plan .a{font-family:var(--mono);font-size:var(--fs-xs);color:var(--ink-3);word-break:break-all}
 .plan .why{color:var(--ink-2);font-size:var(--fs-xs);line-height:1.55;margin-top:3px}
-.plan .drop{color:var(--warn);font-size:var(--fs-xs);margin-top:2px}
+.plan .drop{color:var(--warn-ink);font-size:var(--fs-xs);margin-top:2px}
 /* 计划里标出「哪几步真跑了」：模型提前收尾时，5 步计划只执行 1 步，
    不标的话读者以为下面 4 步也跑过了 */
 .plan .mark{
   flex:none;margin-left:auto;padding-left:8px;font-size:var(--fs-xs);
   color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;
 }
-.plan .mark.done{color:var(--good)}
+.plan .mark.done{color:var(--good-ink)}
 .plan li.skipped .t{color:var(--ink-3)}
 .plan li.skipped .a,.plan li.skipped .why{opacity:.72}
 /* 轨迹：一行一步，失败的整行染色，别只靠一个小图标 */
-.trace{border:1px solid var(--hair);border-radius:10px;overflow:hidden;background:var(--surface-2)}
+.trace{border:1px solid var(--hair);border-radius:var(--r-md);overflow:hidden;background:var(--surface-2)}
 .trace .trow{display:flex;gap:9px;align-items:baseline;padding:8px 11px;border-top:1px solid var(--hair);font-size:var(--fs-xs)}
 .trace .trow:first-child{border-top:0}
 .trace .trow.bad{background:rgba(250,178,25,.09)}
@@ -676,12 +760,13 @@ svg{width:100%;height:auto;display:block}
 .tool b{font-family:var(--mono);font-weight:600;color:var(--ink-1)}
 .tool span{display:block;color:var(--ink-3);margin-top:2px}
 /* 检索结果：一条一张卡，标题可点开原文，按钮靠右 */
-.hitrow{border:1px solid var(--hair);border-radius:10px;padding:11px 13px;background:var(--surface-2)}
+.hitrow{border:1px solid var(--hair);border-radius:var(--r-md);padding:11px 13px;background:var(--surface-2)}
 .hitrow h4{margin:0 0 4px;font-size:var(--fs-sm);line-height:1.45}
 .hitrow .meta{font-size:var(--fs-xs);color:var(--ink-3);margin-bottom:6px}
 .hitrow .abs{font-size:var(--fs-xs);color:var(--ink-2);line-height:1.55;
   display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.hitrow .act{display:flex;gap:var(--sp-2);align-items:center;margin-top:9px}
+.hitrow .act{display:flex;flex-wrap:wrap;gap:6px var(--sp-2);align-items:center;margin-top:9px}
+.hitrow .act a{white-space:nowrap;flex:none}
 /* 来源开关：默认全开，点一下关掉一路。开着是底色块，关着只剩描边 ——
    不靠颜色也能分辨（一个是实心、一个是空心）。 */
 .srcbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 var(--sp-3)}
@@ -692,7 +777,7 @@ svg{width:100%;height:auto;display:block}
   transition:background .12s ease,color .12s ease;
 }
 /* 选中 = 蓝底 + 蓝字 + 加粗。只用一层浅灰底太弱，高亮不出来的开关等于没选 */
-.src[aria-pressed="true"]{background:var(--wash);color:var(--s1);border-color:transparent;font-weight:560}
+.src[aria-pressed="true"]{background:var(--wash);color:var(--s1-ink);border-color:transparent;font-weight:560}
 .src:hover{border-color:var(--ink-3)}
 .src[aria-pressed="true"]:hover{border-color:var(--s1)}
 .docline{height:9px;border-radius:4px;background:var(--hair);margin:7px 0}
@@ -702,10 +787,11 @@ svg{width:100%;height:auto;display:block}
 .dot-load{width:7px;height:7px;border-radius:50%;background:var(--s1);animation:pulse 1.1s ease-in-out infinite;flex:none}
 @keyframes pulse{0%,100%{opacity:.25}50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
+  .caret{animation:none}
   .dot-load{animation:none;opacity:.8}
-  *{transition:none !important}
 }
-.figure{border:1px solid var(--hair);border-radius:9px;padding:14px;background:var(--surface-2)}
+.figure{border:1px solid var(--hair);border-radius:var(--r-md);padding:14px;background:var(--surface-2)}
 /* 服务端返回的 SVG 带 viewBox、不带 width/height：不显式给宽度的话，
    内联 SVG 会退回 300×150 的默认尺寸，图被裁掉一大半 */
 .figure svg{width:100%;height:auto;display:block}
@@ -746,9 +832,10 @@ svg{width:100%;height:auto;display:block}
   nav{
     gap:0;margin-left:0;flex:1 1 auto;min-width:0;
     overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;
+    scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;
   }
   nav::-webkit-scrollbar{display:none}
-  nav button{padding:6px 9px;font-size:var(--fs-xs);min-width:0}
+  nav button{padding:6px 9px;font-size:var(--fs-xs);min-width:0;scroll-snap-align:center}
   .iconbtn{padding:6px 8px}
   .iconbtn .lbl{display:none}
   .view{padding:16px 12px 24px}
@@ -760,6 +847,8 @@ svg{width:100%;height:auto;display:block}
   h1{font-size:var(--fs-lg)}
   .page{padding:22px 16px}
   .page .cols{column-count:1}
+  /* 中译英：两栏在 390px 下各只剩 160px，输入与译文改为上下排列 */
+  .tr-grid{grid-template-columns:minmax(0,1fr)}
   /* 手机上五列放不下：块数、索引状态最先被裁掉，标题和"删"是必须留的。
      宁可少两列，也不要横向拖动才能点到删除。
      只作用于文献库那张表 —— 图谱的表格视图列数不同，按位置藏会把别人的数据藏掉。 */
@@ -774,6 +863,17 @@ svg{width:100%;height:auto;display:block}
    标题和"删"是必须留的。 */
 @media (max-width:520px){
   #view-library .table-wrap th:nth-child(2), #view-library .table-wrap td:nth-child(2){display:none}
+  /* 阅读器顶部：文献选择与元信息各占一行，避免元信息被压成「16 …」 */
+  .paper-bar{flex-wrap:wrap;row-gap:6px}
+  .paper-bar .pick{flex:1 1 100%;min-width:0}
+  .paper-bar .pick select{width:100%;max-width:none}
+  .paper-bar .sub{flex:1 1 100%;white-space:normal;overflow:visible}
+  /* 版本谱系：两个下拉各占一行，箭头在换行后只剩一个悬空符号 */
+  .version .bar > .pick{flex:1 1 100%;min-width:0;white-space:nowrap}
+  .version .bar > span.pick{display:none}
+  .version .bar .pick select{flex:1 1 0;min-width:0;width:0;max-width:none}
+  /* 综述 / 跨文献对比：输入框单独一行，选择器与按钮排到下一行 */
+  .review .bar .composer{flex:1 1 100%}
 }
 /* 再窄一点（≤384px，老安卓与 iPhone SE）连"标题 + 操作"都放不下：表格的最小宽度由
    标题的不可断词决定。这时改成固定布局，操作列钉死 76px、标题列吃剩下的并允许断词。 */
@@ -816,7 +916,7 @@ svg{width:100%;height:auto;display:block}
 <!-- ==================== 文献库 ==================== -->
 <section class="view active" id="view-library" role="tabpanel" aria-label="文献库">
   <h1>文献库</h1>
-  <p class="sub" id="lib-summary">正在连接后端…</p>
+  <p class="sub" id="lib-summary" role="status" aria-live="polite">正在连接后端…</p>
 
   <div class="toolbar">
     <button class="btn primary" id="upload-btn">＋ 上传 PDF</button>
@@ -846,8 +946,8 @@ svg{width:100%;height:auto;display:block}
       <tbody id="rows">
         <tr id="empty-row" hidden>
           <td colspan="5" style="text-align:center;padding:38px var(--sp-3)">
-            <div style="font-size:var(--fs-sm);color:var(--ink-1);font-weight:560;margin-bottom:var(--sp-1)">没有匹配的文献</div>
-            <div style="font-size:var(--fs-xs);color:var(--ink-3);margin-bottom:var(--sp-3)">可更换关键词，或上传新的 PDF 文献</div>
+            <div id="empty-title" style="font-size:var(--fs-sm);color:var(--ink-1);font-weight:560;margin-bottom:var(--sp-1)">没有匹配的文献</div>
+            <div id="empty-hint" style="font-size:var(--fs-xs);color:var(--ink-3);margin-bottom:var(--sp-3)">可更换关键词，或上传新的 PDF 文献</div>
             <button class="btn primary" id="empty-upload">＋ 上传 PDF</button>
           </td>
         </tr>
@@ -877,6 +977,8 @@ svg{width:100%;height:auto;display:block}
       <div class="abstract" id="paper-abstract" hidden></div>
       <!-- 代码复现：正文里检出的公开代码仓库，没有就整行不出现 -->
       <div class="abstract" id="paper-code" hidden></div>
+      <!-- 复现画像：数据集/模型链接与代码/数据可用性声明，旧响应缺字段时整块不出现 -->
+      <div class="abstract" id="paper-repro" hidden></div>
       <div class="page" id="page-body">
         <span class="pgmark" id="page-mark">—</span>
         <h4 id="page-title">请先在文献库选择一篇论文</h4>
@@ -930,7 +1032,7 @@ svg{width:100%;height:auto;display:block}
       <label class="pick">新版 <select id="ver-new" aria-label="选择新版文献"></select></label>
       <button class="btn primary" id="ver-run">对比差异</button>
       <div class="spacer"></div>
-      <span class="sub" id="ver-state" style="margin:0"></span>
+      <span class="sub" id="ver-state" role="status" aria-live="polite" style="margin:0"></span>
     </div>
     <div class="card vdiff" id="ver-panel">
       <div class="vbody">
@@ -953,7 +1055,7 @@ svg{width:100%;height:auto;display:block}
       <button class="iconbtn" id="cmp-sync" aria-pressed="true"
               title="两侧同步滚动：拖一边，另一边按比例跟随">联动滚动 开</button>
       <div class="spacer"></div>
-      <span class="sub" id="cmp-state" style="margin:0"></span>
+      <span class="sub" id="cmp-state" role="status" aria-live="polite" style="margin:0"></span>
     </div>
     <div class="split">
       <div class="card pane en">
@@ -980,7 +1082,7 @@ svg{width:100%;height:auto;display:block}
         <label class="pick">论文 C <select id="cx-c" aria-label="选择论文 C（可不选）"></select></label>
       </div>
       <div class="bar" style="margin-bottom:var(--sp-3)">
-        <div class="composer" style="flex:1">
+        <div class="composer">
           <input id="cx-q" aria-label="对比问题" placeholder="比如：这两篇的架构差异在哪？">
         </div>
         <label class="pick">每篇证据 <select id="cx-k" aria-label="每篇召回几块证据">
@@ -1013,7 +1115,7 @@ svg{width:100%;height:auto;display:block}
   <div class="graphwrap">
     <div class="card gstage">
       <div class="h">
-        <span id="graph-summary">正在建图…</span>
+        <span id="graph-summary" role="status" aria-live="polite">正在建图…</span>
         <div class="spacer"></div>
         <div class="legend">
           <span><i class="lg-paper"></i>库内论文（可点击展开）</span>
@@ -1034,7 +1136,7 @@ svg{width:100%;height:auto;display:block}
 
       <div class="card pad" id="graph-detail-card">
         <h4 style="margin:0 0 var(--sp-1);font-size:var(--fs-sm)">节点详情</h4>
-        <p class="note" id="graph-detail" style="margin:0">点击图中节点查看详情</p>
+        <p class="note" id="graph-detail" aria-live="polite" style="margin:0">点击图中节点查看详情</p>
       </div>
 
       <div class="card pad">
@@ -1062,7 +1164,7 @@ svg{width:100%;height:auto;display:block}
     <div class="card col">
       <h1 style="font-size:var(--fs-lg)">从多个学术站点检索并入库</h1>
       <div class="bar" style="margin-bottom:var(--sp-2)">
-        <div class="composer" style="flex:1">
+        <div class="composer">
           <input id="arx-q" aria-label="检索论文" placeholder="示例：sparse attention long document retrieval">
         </div>
         <button class="btn primary" id="arx-run">检索</button>
@@ -1094,7 +1196,7 @@ svg{width:100%;height:auto;display:block}
           </select>
         </label>
       </div>
-      <span class="sub" id="arx-state" style="margin:0"></span>
+      <span class="sub" id="arx-state" role="status" aria-live="polite" style="margin:0"></span>
       <!-- 首次进入时给一段说明，而不是留一片空白：这个页面是"要先输入才动"的，
            空着会被当成没加载出来。检索一旦发起，这里会被结果整体替换。 -->
       <div id="arx-out" style="margin-top:14px">
@@ -1115,7 +1217,7 @@ svg{width:100%;height:auto;display:block}
     <div class="card col">
       <h1 style="font-size:var(--fs-lg)">近期 arXiv 新论文，按库内研究方向排序</h1>
       <div class="bar" style="margin-bottom:var(--sp-2)">
-        <div class="composer" style="flex:1">
+        <div class="composer">
           <input id="rec-cats" aria-label="arXiv 分类" value="cs.CL,cs.LG,cs.AI,cs.CV"
                  placeholder="arXiv 分类，逗号分隔，示例：cs.CL,cs.LG">
         </div>
@@ -1126,7 +1228,7 @@ svg{width:100%;height:auto;display:block}
         </label>
         <button class="btn primary" id="rec-run" type="button">刷新</button>
       </div>
-      <span class="sub" id="rec-state" style="margin:0"></span>
+      <span class="sub" id="rec-state" role="status" aria-live="polite" style="margin:0"></span>
       <div id="rec-out" style="margin-top:14px"></div>
     </div>
 
@@ -1137,7 +1239,7 @@ svg{width:100%;height:auto;display:block}
       <p class="sub">按关键词＋分类定时抓 arXiv 新投稿；已见集合落盘，重启不重来。
         第一轮是基线（不记为新增），之后每一轮只报没见过的那几条</p>
       <div class="bar" style="margin-bottom:var(--sp-2)">
-        <div class="composer" style="flex:1">
+        <div class="composer">
           <input id="trk-q" aria-label="追踪关键词"
                  placeholder="追踪关键词（英文，多个词时至少命中两个），示例：retrieval augmented generation">
         </div>
@@ -1150,7 +1252,7 @@ svg{width:100%;height:auto;display:block}
           </select> 抓一次
         </label>
         <button class="btn primary" id="trk-add" type="button">添加追踪</button>
-        <button class="btn" id="trk-run-due" type="button" title="只跑到期的那些（按每条自己的间隔算）">抓取到期的</button>
+        <button class="btn" id="trk-run-due" type="button" title="仅抓取已到期的订阅（按每条自己的间隔计算）">抓取到期的</button>
       </div>
       <span class="sub" id="trk-state" role="status" aria-live="polite" style="margin:0"></span>
       <div id="trk-out" style="margin-top:14px">
@@ -1167,7 +1269,7 @@ svg{width:100%;height:auto;display:block}
       <h1 style="font-size:var(--fs-lg)">领域综述 + 未来方向</h1>
       <p class="sub">先检索库内真实原文，再由模型依据证据撰写；编号与原文均由服务端回填，模型编造的编号一律丢弃</p>
       <div class="bar" style="margin-bottom:var(--sp-3)">
-        <div class="composer" style="flex:1">
+        <div class="composer">
           <input id="rv-topic" aria-label="综述主题" placeholder="比如：稀疏注意力在长文档检索中的应用">
         </div>
         <label class="pick">论文数 <select id="rv-max" aria-label="最多用几篇">
@@ -1264,7 +1366,7 @@ svg{width:100%;height:auto;display:block}
       </div>
     </div>
 
-    <div class="card col" style="grid-row:span 2">
+    <div class="card col cp-refs-card">
       <h1 style="font-size:var(--fs-lg)">可引用的真实原文</h1>
       <p class="sub">框架中的每条引用均出自此处 —— 编号对应检索命中的库内段落，并非模型编造</p>
       <div id="cp-refs">
@@ -1288,7 +1390,7 @@ svg{width:100%;height:auto;display:block}
             <option value="radar">雷达</option>
           </select>
         </label>
-        <span class="sub" id="viz-state" style="margin:0"></span>
+        <span class="sub" id="viz-state" role="status" aria-live="polite" style="margin:0"></span>
       </div>
       <div class="figure">
         <div id="viz-chart">
@@ -1311,7 +1413,7 @@ svg{width:100%;height:auto;display:block}
       <p class="sub">粘贴中文摘要或正文小节，逐段译为英文。公式、代码与引用标号须原样保留 —— 未能保留的段落退回原文并显式标注，不作静默放过</p>
       <div class="tr-grid">
         <div>
-          <textarea id="tr-in" spellcheck="false"
+          <textarea id="tr-in" spellcheck="false" aria-label="待翻译的中文内容"
             placeholder="示例：我们提出一种以稀疏注意力为基础的文档编码器，在 541 页教材上把长文档检索的延迟降低了 38%，同时保持 92% 的命中率。"></textarea>
           <div class="note" id="tr-count" style="margin:6px 0 0">0 / 20000 字</div>
         </div>
@@ -1328,7 +1430,7 @@ svg{width:100%;height:auto;display:block}
         </label>
         <button class="btn primary" id="tr-run">翻译</button>
         <button class="btn" id="tr-copy" disabled>复制译文</button>
-        <span class="sub" id="tr-state" style="margin:0"></span>
+        <span class="sub" id="tr-state" role="status" aria-live="polite" style="margin:0"></span>
       </div>
     </div>
   </div>
@@ -1413,6 +1515,16 @@ svg{width:100%;height:auto;display:block}
     activate(next.dataset.v);
   });
 
+  // 键盘焦点或用外力切到某一格时同样保证它可见；窗口变窄/旋转后也把当前格滚回视野
+  nav.addEventListener('focusin', e => {
+    const btn = e.target.closest('button[data-v]');
+    if (btn) syncNavScroll(btn.dataset.v);
+  });
+  window.addEventListener('resize', () => {
+    const btn = nav.querySelector('button[aria-selected="true"]');
+    if (btn) syncNavScroll(btn.dataset.v);
+  });
+
   window.addEventListener('hashchange', () => activate(location.hash.slice(1), { replaceHash: false }));
   activate(location.hash.slice(1), { replaceHash: false });
 
@@ -1462,14 +1574,31 @@ svg{width:100%;height:auto;display:block}
   function applyFilter() {
     const q = search.value.trim().toLowerCase();
     const onlyCode = !!(codeOnly && codeOnly.getAttribute('aria-pressed') === 'true');
+    const allRows = dataRows();
     let shown = 0;
-    dataRows().forEach(r => {
+    allRows.forEach(r => {
       const hit = (!q || r.textContent.toLowerCase().includes(q))
         && (!onlyCode || r.dataset.hasCode === '1');
       r.hidden = !hit;
       if (hit) shown++;
     });
     emptyRow.hidden = shown > 0;
+    if (!emptyRow.hidden) {
+      const title = document.getElementById('empty-title');
+      const hint = document.getElementById('empty-hint');
+      if (title && hint) {
+        if (allRows.length === 0) {
+          title.textContent = '文献库为空';
+          hint.textContent = '上传 PDF 后在此显示文献列表';
+        } else if (onlyCode && !q) {
+          title.textContent = '没有匹配的文献';
+          hint.textContent = '当前筛选下没有检出代码仓库的文献，可关闭「仅有代码」筛选';
+        } else {
+          title.textContent = '没有匹配的文献';
+          hint.textContent = '可更换关键词，或上传新的 PDF 文献';
+        }
+      }
+    }
   }
   search.addEventListener('input', applyFilter);
   search.addEventListener('search', applyFilter);   // 点 input 自带的小叉
@@ -1538,6 +1667,10 @@ svg{width:100%;height:auto;display:block}
 
   const API = location.origin + '/api';
   const $ = (id) => document.getElementById(id);
+  const prefersReducedMotion = () =>
+    typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scrollBehavior = () => (prefersReducedMotion() ? 'auto' : 'smooth');
 
   // 深链要打开、但库还没载完的那一篇（由 window.__openDeepPaper 写入）
   let deepPending = '';
@@ -1553,6 +1686,8 @@ svg{width:100%;height:auto;display:block}
     // mentions = 编号→正文里提到它的块；
     // pendingFig 是"点了正文编号但图表还没解析完"
     visualIndex: new Map(), mentions: new Map(), captions: new Map(), pendingFig: '',
+    // 仓库核验是可选按需请求：{ paperId, byUrl }；未核验时为 null
+    codeStatus: null, repoChecking: '',
   };
 
   // 中英对照的两侧是否联动滚动。放模块级而不是 state：它跟"当前文献"无关，
@@ -1654,7 +1789,7 @@ svg{width:100%;height:auto;display:block}
     if (!box) return;
     box.hidden = !text;
     box.textContent = text || '';
-    box.style.color = kind === 'error' ? 'var(--warn)' : 'var(--ink-2)';
+    box.style.color = kind === 'error' ? 'var(--warn-ink)' : 'var(--ink-2)';
   }
 
   const goTo = (view) => document.querySelector(`#nav button[data-v="${view}"]`)?.click();
@@ -1729,7 +1864,7 @@ svg{width:100%;height:auto;display:block}
     // 正文区是两栏（.cols），一句话会被拦腰折到右边；column-span:all 让它整行占满
     $('page-text').replaceChildren(
       el('p', { class: 'note', style: 'column-span:all' },
-        '到「文献库」点「＋ 上传 PDF」；也可以把 PDF 放进仓库根的 pdf/，再运行 scripts/seed_demo.py。'),
+        '在「文献库」点击「＋ 上传 PDF」；也可以把 PDF 放进仓库根的 pdf/，再运行 scripts/seed_demo.py。'),
     );
     $('outline-list').replaceChildren(
       el('p', { class: 'note', style: 'padding:0 var(--sp-3)' }, '还没有文献，目录为空。'),
@@ -1826,7 +1961,7 @@ svg{width:100%;height:auto;display:block}
           el('div', { class: 'note', style: 'margin:2px 0 0' }, meta)),
         el('td', { class: 'mono' }, String(p.pages)),
         el('td', { class: 'mono' }, String(p.chunks)),
-        el('td', { style: 'color:var(--good)' }, '已索引'),
+        el('td', { style: 'color:var(--good-ink)' }, '已索引'),
         el('td', { style: 'text-align:right;white-space:nowrap' }, deleteButton(p)),
       );
       rows.insertBefore(tr, empty);
@@ -2016,28 +2151,158 @@ svg{width:100%;height:auto;display:block}
     return CODE_KIND_TAG[kind] || '';
   }
 
-  /** 代码复现：正文里检出的公开代码仓库（后端已排除参考文献块）。没有就不占位。 */
+  /** 仓库核验状态文案与配色；后端未给出或给了未知值一律按 unknown。 */
+  const REPO_STATUS_META = {
+    ok: ['已核验', 'ok'],
+    not_found: ['未找到', 'bad'],
+    rate_limited: ['限流', 'bad'],
+    unreachable: ['不可达', 'bad'],
+    unknown: ['未知', 'unk'],
+  };
+  const REPRO_KIND_TAG = { code: '代码', data: '数据', unknown: '声明' };
+  const REPRO_LINK_TAG = { dataset: '数据集', model: '模型' };
+
+  function repoStatusFor(url) {
+    const st = state.codeStatus;
+    if (!st || !state.paper || st.paperId !== state.paper.id) return null;
+    return st.byUrl.get(String(url || '').toLowerCase()) || null;
+  }
+
+  /** 按需核验仓库：失败静默，不弹错误提示，也不影响正文阅读。 */
+  async function verifyRepos(p) {
+    if (!p || !p.id || state.repoChecking === p.id) return;
+    state.repoChecking = p.id;
+    renderCodeLinks(p);
+    try {
+      const items = await api(`/papers/${encodeURIComponent(p.id)}/code-status`);
+      if (!state.paper || state.paper.id !== p.id) return;
+      const byUrl = new Map();
+      (Array.isArray(items) ? items : []).forEach((it) => {
+        if (it && it.url) byUrl.set(String(it.url).toLowerCase(), it);
+      });
+      state.codeStatus = { paperId: p.id, byUrl };
+    } catch {
+      // 核验属于可选增强：网络或服务异常时保持无状态
+      if (state.paper && state.paper.id === p.id) {
+        state.codeStatus = { paperId: p.id, byUrl: new Map() };
+      }
+    } finally {
+      if (state.repoChecking === p.id) state.repoChecking = '';
+      if (state.paper && state.paper.id === p.id) renderCodeLinks(state.paper);
+    }
+  }
+
+  /** 复现画像：数据集/模型链接与代码/数据可用性声明；旧响应缺字段时整块不出现。 */
+  function renderRepro(p) {
+    const box = $('paper-repro');
+    if (!box) return;
+    const repro = (p && p.reproducibility && typeof p.reproducibility === 'object')
+      ? p.reproducibility : {};
+    const datasets = Array.isArray(repro.datasets)
+      ? repro.datasets.filter((d) => d && d.url) : [];
+    const statements = Array.isArray(repro.statements)
+      ? repro.statements.filter((s) => s && s.text) : [];
+    box.hidden = !datasets.length && !statements.length;
+    box.classList.remove('open');
+    box.replaceChildren();
+    if (box.hidden) return;
+    const clipTitle = (text, limit = 160) =>
+      (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
+
+    if (datasets.length) {
+      const chips = el('div', { class: 'chips' });
+      datasets.forEach((d) => {
+        const tag = REPRO_LINK_TAG[d.kind] || '';
+        const src = d.page ? `第 ${d.page} 页` : '';
+        const title = [tag, src, clipTitle(d.context || d.url)].filter(Boolean).join(' · ');
+        chips.append(el('a', {
+          href: d.url, target: '_blank', rel: 'noopener noreferrer',
+          class: 'chip', title,
+        }, tag ? el('span', { class: 'codekind' }, tag) : null,
+        d.url.replace(/^https?:\/\//, '')));
+      });
+      box.append(el('div', { class: 'row' },
+        el('span', { class: 'lbl' }, '数据资源'), chips));
+    }
+
+    if (statements.length) {
+      const SHOW = 3;
+      const list = el('ul', { class: 'repro-stmts' });
+      const renderList = () => {
+        list.replaceChildren();
+        const expanded = box.classList.contains('open');
+        (expanded ? statements : statements.slice(0, SHOW)).forEach((s) => {
+          const kind = REPRO_KIND_TAG[s.kind] || REPRO_KIND_TAG.unknown;
+          const src = s.page ? `第 ${s.page} 页` : '';
+          const title = [kind, src, s.section || '', s.text].filter(Boolean).join('\n');
+          list.append(el('li', { title },
+            el('span', { class: 'kind' }, kind),
+            el('span', { class: 'txt' }, s.text),
+            src ? el('span', { class: 'src' }, src) : null));
+        });
+      };
+      renderList();
+      box.append(el('div', { class: 'row' },
+        el('span', { class: 'lbl' }, '复现声明'), list));
+      if (statements.length > SHOW) {
+        box.append(el('button', {
+          class: 'more', type: 'button',
+          on: { click: (e) => {
+            box.classList.toggle('open');
+            renderList();
+            e.currentTarget.textContent = box.classList.contains('open')
+              ? '收起' : `展开其余 ${statements.length - SHOW} 条`;
+          } },
+        }, `展开其余 ${statements.length - SHOW} 条`));
+      }
+    }
+  }
+
+  /** 代码复现：正文里检出的公开代码仓库 + 复现画像。没有内容就不占位。 */
   function renderCodeLinks(p) {
     const box = $('paper-code');
     if (!box) return;
-    const links = (p && p.code_links) || [];
+    const links = (p && Array.isArray(p.code_links))
+      ? p.code_links.filter((c) => c && c.url) : [];
     box.hidden = !links.length;
     box.replaceChildren();
-    if (!links.length) return;
-    box.append(el('span', { class: 'lbl' }, '代码仓库'));
-    // 悬停提示最多 80 个字符，超出用省略号；链接地址本身保持完整
-    const clipTitle = (text, limit = 80) =>
-      (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
-    links.forEach((c) => {
-      if (!c || !c.url) return;
-      const label = c.url.replace(/^https?:\/\//, '');
-      const tag = codeKindTag(c);
-      const context = clipTitle(c.context || c.url);
-      box.append(el('a', {
-        href: c.url, target: '_blank', rel: 'noopener noreferrer',
-        class: 'chip', title: tag ? `${tag} · ${context}` : context,
-      }, tag ? el('span', { class: 'codekind' }, tag) : null, label));
-    });
+    if (links.length) {
+      box.append(el('span', { class: 'lbl' }, '代码仓库'));
+      // 悬停提示最多 80 个字符，超出用省略号；链接地址本身保持完整
+      const clipTitle = (text, limit = 80) =>
+        (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
+      links.forEach((c) => {
+        const label = c.url.replace(/^https?:\/\//, '');
+        const tag = codeKindTag(c);
+        const context = clipTitle(c.context || c.url);
+        const st = repoStatusFor(c.url);
+        const meta = st ? (REPO_STATUS_META[st.status] || REPO_STATUS_META.unknown) : null;
+        const titleParts = [tag, context];
+        if (meta) {
+          titleParts.push(meta[0]);
+          if (st.stars != null) titleParts.push(`★ ${st.stars}`);
+          if (st.archived) titleParts.push('已归档');
+          if (st.pushed_at) titleParts.push(`最近推送 ${st.pushed_at.slice(0, 10)}`);
+        }
+        box.append(el('a', {
+          href: c.url, target: '_blank', rel: 'noopener noreferrer',
+          class: 'chip', title: titleParts.filter(Boolean).join(' · '),
+        }, tag ? el('span', { class: 'codekind' }, tag) : null, label,
+        meta ? el('span', { class: `repo-st ${meta[1]}` }, meta[0]) : null));
+      });
+      const hasGithub = links.some((c) => /^https?:\/\/(?:www\.)?github\.com\//i.test(c.url));
+      if (hasGithub) {
+        const checking = state.repoChecking === (p && p.id);
+        const btnOpts = {
+          type: 'button', class: 'repro-btn',
+          title: '可选核验：查询 GitHub 公开仓库状态；离线时显示不可达或未知',
+          on: { click: () => verifyRepos(p) },
+        };
+        if (checking) btnOpts.disabled = 'disabled';
+        box.append(el('button', btnOpts, checking ? '核验中…' : '核验仓库'));
+      }
+    }
+    renderRepro(p);
   }
 
   function writerBlock(p) {
@@ -2178,7 +2443,7 @@ svg{width:100%;height:auto;display:block}
     } catch (err) {
       $('ver-state').textContent = '对比失败';
       panel.replaceChildren(el('div', { class: 'vbody' },
-        el('p', { class: 'note', style: 'margin:0;color:var(--warn)' }, `对比失败：${err.message}`)));
+        el('p', { class: 'note', style: 'margin:0;color:var(--warn-ink)' }, `对比失败：${err.message}`)));
     } finally {
       btn.disabled = false;
     }
@@ -2254,14 +2519,14 @@ svg{width:100%;height:auto;display:block}
 
     // 正文重合度低的时候必须说清楚，否则"没找到改动"会被误读成"两版一样"
     if (d.relation === 'related' || d.relation === 'distinct') {
-      body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3);color:var(--warn)' },
+      body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3);color:var(--warn-ink)' },
         `两版正文重合度只有 ${pct}%，可能并非同一篇文献的不同版本，下列差异需谨慎看待。`));
     }
 
     // 有一侧是扫描件：OCR 的逐字误差会被算成改动，不说清楚就成了"作者改了 50 句"
     if (d.ocr_side) {
       const which = { old: '旧版', new: '新版', both: '两版' }[d.ocr_side] || '其中一版';
-      body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3);color:var(--warn)' },
+      body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3);color:var(--warn-ink)' },
         `${which}是扫描件，正文由 OCR 识别。字母误认（l/1、0/O）、断词、空格这类识别误差`
         + `亦会被逐句对齐计为「改动」—— 下列条数偏多属正常，判读时以语义是否变化为准。`));
     }
@@ -2316,6 +2581,58 @@ svg{width:100%;height:auto;display:block}
         '代码复现：两版正文均未检出 GitHub 仓库链接'));
     }
 
+    // 复现画像对比：数据集/资源链接与可用性声明。旧响应缺字段按空列表处理。
+    const reproOf = (paper) => {
+      const r = (paper && paper.reproducibility && typeof paper.reproducibility === 'object')
+        ? paper.reproducibility : {};
+      return {
+        datasets: Array.isArray(r.datasets) ? r.datasets.filter((x) => x && x.url) : [],
+        statements: Array.isArray(r.statements) ? r.statements.filter((x) => x && x.text) : [],
+      };
+    };
+    const oldRepro = reproOf(d.old);
+    const newRepro = reproOf(d.new);
+    if (oldRepro.datasets.length || newRepro.datasets.length
+        || oldRepro.statements.length || newRepro.statements.length) {
+      const normText = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const diffBy = (oldItems, newItems, keyOf) => {
+        const oldKeys = new Set(oldItems.map(keyOf));
+        const newKeys = new Set(newItems.map(keyOf));
+        return {
+          added: newItems.filter((x) => !oldKeys.has(keyOf(x))),
+          removed: oldItems.filter((x) => !newKeys.has(keyOf(x))),
+        };
+      };
+      const dsDiff = diffBy(oldRepro.datasets, newRepro.datasets,
+        (x) => String(x.url).toLowerCase());
+      const stDiff = diffBy(oldRepro.statements, newRepro.statements,
+        (x) => normText(x.text));
+      body.append(el('h6', {}, '复现声明与数据'));
+      body.append(el('p', { class: 'note', style: 'margin:0 0 6px' },
+        `数据资源：旧版 ${oldRepro.datasets.length} 条 · 新版 ${newRepro.datasets.length} 条`
+        + `；复现声明：旧版 ${oldRepro.statements.length} 条 · 新版 ${newRepro.statements.length} 条`));
+      const diffRows = [];
+      const wrapText = { style: 'min-width:0;overflow-wrap:anywhere' };
+      dsDiff.added.forEach((x) => diffRows.push(el('li', {},
+        el('span', { class: 'kind added' }, '新增'),
+        el('span', wrapText, `数据 ${x.url}`))));
+      dsDiff.removed.forEach((x) => diffRows.push(el('li', {},
+        el('span', { class: 'kind removed' }, '移除'),
+        el('span', wrapText, `数据 ${x.url}`))));
+      stDiff.added.forEach((x) => diffRows.push(el('li', {},
+        el('span', { class: 'kind added' }, '新增'),
+        el('span', wrapText, `声明 ${x.text}`))));
+      stDiff.removed.forEach((x) => diffRows.push(el('li', {},
+        el('span', { class: 'kind removed' }, '移除'),
+        el('span', wrapText, `声明 ${x.text}`))));
+      if (diffRows.length) {
+        body.append(el('ul', { class: 'summ' }, ...diffRows));
+      } else {
+        body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3)' },
+          '两版数据资源链接与复现声明一致。'));
+      }
+    }
+
     if (d.summary.length) {
       body.append(el('h6', {}, '大模型归纳的实质修改'));
       body.append(el('ul', { class: 'summ' }, ...d.summary.map((it) =>
@@ -2334,7 +2651,7 @@ svg{width:100%;height:auto;display:block}
       }, '生成中文摘要'));
     } else if (!d.summary_ok) {
       // 摘要为空可能是"确实没差异"，也可能是"模型挂了" —— 必须分开说
-      body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3);color:var(--warn)' },
+      body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3);color:var(--warn-ink)' },
         `大模型未能给出归纳（${d.summary_note || '原因未知'}）。以下为逐句对齐的原始改动，未经归纳。`));
     } else {
       body.append(el('p', { class: 'note', style: 'margin:0 0 var(--sp-3)' },
@@ -2648,6 +2965,8 @@ svg{width:100%;height:auto;display:block}
   async function openPaper(id) {
     // 换文献：上一份的图表清单、计数和"还没解析"标记都得一起清掉，
     // 否则切到图表栏看到的是别人的表
+    state.codeStatus = null;
+    state.repoChecking = '';
     state.visuals = null;
     state.visualError = '';
     // 编号索引也得清：留着上一篇的，正文就会把「Figure 9」链到别人家的图
@@ -3099,7 +3418,7 @@ svg{width:100%;height:auto;display:block}
   function flashCard(key) {
     const node = $('visual-body').querySelector(`[data-figkey="${CSS.escape(key)}"]`);
     if (!node) return;
-    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    node.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
     node.classList.add('flash');
     setTimeout(() => node.classList.remove('flash'), 1500);
   }
@@ -3281,7 +3600,7 @@ svg{width:100%;height:auto;display:block}
   }
 
   function flash(node) {
-    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    node.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
     node.classList.add('flash');
     setTimeout(() => node.classList.remove('flash'), 1500);
   }
@@ -3478,7 +3797,7 @@ svg{width:100%;height:auto;display:block}
   /** 扫描件的引文来自 OCR：符号、下标、连字符都可能和纸面不同。
       用户对着原文一核对就会以为系统抄错了，所以要在结论前面先说清楚。 */
   function scannedNote() {
-    return el('p', { class: 'note', style: 'margin:0 0 var(--sp-2);color:var(--warn)' },
+    return el('p', { class: 'note', style: 'margin:0 0 var(--sp-2);color:var(--warn-ink)' },
       '本篇为扫描件：正文、引文与参考文献标题均来自 OCR 识别，等号、下标、连字符等符号'
       + '可能与纸面存在差异，页码与高亮位置亦可能有若干字符偏移。');
   }
@@ -3772,7 +4091,7 @@ svg{width:100%;height:auto;display:block}
             $('qa-chip').textContent = '失败';
             body.replaceChildren(
               el('div', { class: 'q' }, question),
-              el('p', { class: 'note', style: 'color:var(--warn)' },
+              el('p', { class: 'note', style: 'color:var(--warn-ink)' },
                 `生成中断（${p.stage || 'unknown'}）：${p.message || ''}`),
               // 以前这里说"可先用「只给证据」模式查看"，可界面上根本没有这个模式
               // （只有接口的 mode=retrieve）—— 让人去找一个不存在的东西，比不给还糟糕。
@@ -3790,7 +4109,7 @@ svg{width:100%;height:auto;display:block}
       }
 
       if (!acc.done) {
-        body.append(el('p', { class: 'note', style: 'color:var(--warn);margin-top:10px' },
+        body.append(el('p', { class: 'note', style: 'color:var(--warn-ink);margin-top:10px' },
           '连接在收到结束事件前中断 —— 上述结论不完整。'));
         return;
       }
@@ -3803,7 +4122,7 @@ svg{width:100%;height:auto;display:block}
       $('qa-chip').textContent = '失败';
       body.replaceChildren(
         el('div', { class: 'q' }, question),
-        el('p', { class: 'note', style: 'color:var(--warn)' }, `问答失败：${err.message}`),
+        el('p', { class: 'note', style: 'color:var(--warn-ink)' }, `问答失败：${err.message}`),
       );
     } finally {
       stopQaTick();
@@ -3893,7 +4212,7 @@ svg{width:100%;height:auto;display:block}
       );
     } catch (err) {
       pop.replaceChildren(head, src,
-        el('p', { class: 'seltr-zh', style: 'color:var(--warn)' }, `翻译失败：${err.message}`));
+        el('p', { class: 'seltr-zh', style: 'color:var(--warn-ink)' }, `翻译失败：${err.message}`));
     }
   }
 
@@ -4051,7 +4370,7 @@ svg{width:100%;height:auto;display:block}
     } catch (err) {
       CMP.data = null;
       $('cmp-state').textContent = '翻译失败';
-      $('cmp-zh').replaceChildren(el('p', { class: 'note', style: 'margin:0;color:var(--warn)' },
+      $('cmp-zh').replaceChildren(el('p', { class: 'note', style: 'margin:0;color:var(--warn-ink)' },
         `译文接口不可用：${err.message}。原文仍可阅读。`));
     } finally {
       CMP.busy = false;
@@ -4258,7 +4577,100 @@ svg{width:100%;height:auto;display:block}
     }
 
     const cx = CX, cy = CY;
-    const labels = []; // 排完再统一去重：逐个画时看不到后面谁会压上来
+    // 标签宽度按真实字体量：原先按 6.1px/字粗估，12px 字号下实际约 8–9px，
+    // 框偏窄导致去重漏判（两个标签明明压在一起却都保留）和贴边判断失准。
+    const measureCtx = document.createElement('canvas').getContext('2d');
+    const textWidth = (text, strong) => {
+      measureCtx.font = `${strong ? '600 ' : ''}12px system-ui`;
+      return measureCtx.measureText(text).width;
+    };
+    const hitsCircle = (box, cxx, cyy, rad) => {
+      const nx = Math.max(box[0], Math.min(cxx, box[2]));
+      const ny = Math.max(box[1], Math.min(cyy, box[3]));
+      return (cxx - nx) ** 2 + (cyy - ny) ** 2 < rad * rad;
+    };
+    const nodeCircles = g.nodes.map((n) => {
+      const [x, y] = pos(n);
+      return { id: n.id, x, y, r: radius(n) };
+    });
+
+    // 标签排位与去重：按重要度从高到低（库内论文 100+PageRank，库外文献按被引数）
+    // 依次挑位置。先在半径方向外移，仍被别的节点圆或已保留标签挡住时，再试上下左右
+    // 与斜向；都放不下就隐藏（悬停 title 与表格视图里仍有全名）。坐标仍全部来自后端。
+    const labelPlan = new Map();
+    const keptBoxes = [];
+    const ordered = [...g.nodes].sort((a, b) => {
+      const pa = a.kind === 'paper' ? 100 + a.rank : a.cited_by;
+      const pb = b.kind === 'paper' ? 100 + b.rank : b.cited_by;
+      return pb - pa;
+    });
+    for (const n of ordered) {
+      const [x, y] = pos(n);
+      const r = radius(n);
+      const strong = n.kind === 'paper';
+      const lines = strong ? wrapLabel(n.label, 16) : [shortLabel(n.label, 14)];
+      const width = Math.max(...lines.map((l) => textWidth(l, strong)));
+      const nl = lines.length;
+      const dx = x - cx, dy = y - cy;
+      const dist = Math.hypot(dx, dy);
+      const ux = dist > 6 ? dx / dist : 0;
+      const uy = dist > 6 ? dy / dist : -1;
+      const cands = [];
+      const add = (lx, textY, anchor) => {
+        const x0 = anchor === 'start' ? lx : anchor === 'end' ? lx - width : lx - width / 2;
+        cands.push({ lx, textY, anchor, box: [x0, textY - 12, x0 + width, textY + (nl - 1) * 13 + 3] });
+      };
+      // 1) 沿半径向外：与旧布局一致，碰到自身节点就逐档外移
+      if (dist > 6) {
+        for (let extra = 0; extra <= 40; extra += 4) {
+          const off = r + 8 + extra;
+          let lx = x + ux * off;
+          const ly = y + uy * off + 3.5;
+          let anchor = Math.abs(dx) < 10 ? 'middle' : dx > 0 ? 'start' : 'end';
+          // 贴边时把标签翻到另一侧，别让字被裁掉
+          if (anchor === 'start' && lx + width > W - 6) { anchor = 'end'; lx = x - ux * off; }
+          if (anchor === 'end' && lx - width < 6) { anchor = 'start'; lx = x + ux * off; }
+          add(lx, nl > 1 ? ly - 6 : ly, anchor);
+        }
+      } else {
+        for (let extra = 0; extra <= 24; extra += 4) {
+          add(x, y - r - 9 - extra - (nl > 1 ? 6 : 0), 'middle');
+        }
+      }
+      // 2) 上 / 下 / 右 / 左
+      add(x, y - r - 7 - (nl - 1) * 13, 'middle');
+      add(x, y + r + 16, 'middle');
+      const midY = y + 4 - (nl - 1) * 6.5;
+      add(x + r + 4, midY, 'start');
+      add(x - r - 4, midY, 'end');
+      // 3) 斜向（围绕半径方向，由近到远）
+      const base = dist > 6 ? Math.atan2(dy, dx) : -Math.PI / 2;
+      for (const deg of [45, -45, 90, -90, 135, -135, 180]) {
+        for (const gap of [4, 14]) {
+          const a = base + (deg * Math.PI) / 180;
+          const ax = x + Math.cos(a) * (r + gap);
+          const ay = y + Math.sin(a) * (r + gap);
+          const anchor = Math.cos(a) > 0.35 ? 'start' : Math.cos(a) < -0.35 ? 'end' : 'middle';
+          add(ax, ay + 4 - (nl - 1) * 6.5, anchor);
+        }
+      }
+      let chosen = null;
+      for (const c of cands) {
+        const [x0, y0, x1, y1] = c.box;
+        if (x0 < 4 || x1 > W - 4 || y0 < 4 || y1 > H - 4) continue;
+        if (hitsCircle(c.box, x, y, r)) continue;
+        if (nodeCircles.some((o) => o.id !== n.id && hitsCircle(c.box, o.x, o.y, o.r))) continue;
+        if (keptBoxes.some((k) => x0 < k[2] && x1 > k[0] && y0 < k[3] && y1 > k[1])) continue;
+        chosen = c;
+        break;
+      }
+      if (chosen) keptBoxes.push(chosen.box);
+      labelPlan.set(n.id, {
+        strong, lines, labelText: strong ? n.label : lines[0],
+        spot: chosen || cands[0], hidden: !chosen,
+      });
+    }
+
     for (const n of g.nodes) {
       const [x, y] = pos(n);
       const r = radius(n);
@@ -4277,32 +4689,15 @@ svg{width:100%;height:auto;display:block}
         : `${n.label}\n库外文献 · 被库内 ${n.cited_by} 篇引用`;
       grp.append(tip);
 
-      // 标签沿半径向外铺：环上的邻居挨得近，一律写在下方的话会互相压住
-      // 库外文献只给一行短名（悬停看全名）：外圈节点密，长名字互相压
-      const lines = n.kind === 'paper' ? wrapLabel(n.label, 16) : [shortLabel(n.label, 14)];
-      const labelText = n.kind === 'paper' ? n.label : lines[0];
-      const width = Math.max(...lines.map((l) => l.length)) * 6.1; // 粗估字宽，判断会不会出画布
-      const dx = x - cx, dy = y - cy;
-      const dist = Math.hypot(dx, dy);
-      let lx = x, ly = y - r - 9, anchor = 'middle';
-      if (dist > 6) {
-        lx = x + (dx / dist) * (r + 8);
-        ly = y + (dy / dist) * (r + 8) + 3.5;
-        anchor = Math.abs(dx) < 10 ? 'middle' : dx > 0 ? 'start' : 'end';
-        // 贴边时把标签翻到另一侧，别让字被裁掉
-        if (anchor === 'start' && lx + width > W - 6) { anchor = 'end'; lx = x - (dx / dist) * (r + 8); }
-        if (anchor === 'end' && lx - width < 6) { anchor = 'start'; lx = x + (dx / dist) * (r + 8); }
-      }
+      const { strong, lines, labelText, spot, hidden } = labelPlan.get(n.id);
       const label = svgEl('text', {
-        x: lx.toFixed(1), y: ly.toFixed(1), 'text-anchor': anchor,
-        class: `nlabel${n.kind === 'paper' ? ' strong' : ''}`,
+        x: spot.lx.toFixed(1), y: spot.textY.toFixed(1), 'text-anchor': spot.anchor,
+        class: `nlabel${strong ? ' strong' : ''}`,
       });
       if (lines.length > 1) {
-        // 整体上移半行，视觉重心才落在节点外侧那条线上；
         // 每个 tspan 都给绝对 x，否则第二行会接着第一行末尾排
-        label.setAttribute('y', (ly - 6).toFixed(1));
         lines.forEach((line, i) => {
-          const span = svgEl('tspan', { x: lx.toFixed(1) });
+          const span = svgEl('tspan', { x: spot.lx.toFixed(1) });
           if (i > 0) span.setAttribute('dy', 13);
           span.textContent = line;
           label.append(span);
@@ -4310,38 +4705,17 @@ svg{width:100%;height:auto;display:block}
       } else {
         label.textContent = labelText;
       }
+      if (hidden) {
+        label.style.display = 'none';
+        label.setAttribute('aria-hidden', 'true');
+      }
       grp.append(label);
-      // 记下估算的标签外框，留给后面去重。库内论文永远优先保留。
-      const h = (lines.length - 1) * 13 + 12;
-      const x0 = anchor === 'start' ? lx : anchor === 'end' ? lx - width : lx - width / 2;
-      labels.push({
-        el: label,
-        box: [x0, ly - (lines.length > 1 ? 6 : 0) - 9, x0 + width, ly + h],
-        priority: n.kind === 'paper' ? 100 + n.rank : n.cited_by,
-      });
 
       grp.addEventListener('click', () => selectNode(n.id));
       grp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(n.id); }
       });
       svg.append(grp);
-    }
-
-    // 标签去重：按重要度从高到低收，撞上已保留的就让位。
-    // 27 个节点挤在 520px 里，全都标名字必然互相压 —— 少标几个、
-    // 让名字写在别人身上，比两者都读不清强。被让位的节点悬停仍看全名，
-    // 表格视图里也一条不少。
-    labels.sort((a, b) => b.priority - a.priority);
-    const kept = [];
-    for (const item of labels) {
-      const [ax, ay, bx, by] = item.box;
-      const hit = kept.some((k) => ax < k[2] && bx > k[0] && ay < k[3] && by > k[1]);
-      if (hit) {
-        item.el.style.display = 'none';
-        item.el.setAttribute('aria-hidden', 'true');
-      } else {
-        kept.push(item.box);
-      }
     }
 
     const holder = $('graph-canvas');
@@ -4544,7 +4918,7 @@ svg{width:100%;height:auto;display:block}
       CP.data = null;
       stopTick();
       $('cp-state').textContent = '生成失败';
-      $('cp-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn)' },
+      $('cp-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn-ink)' },
         `生成失败：${err.message}`));
       $('cp-refs').replaceChildren();
     } finally {
@@ -4604,7 +4978,7 @@ svg{width:100%;height:auto;display:block}
   function focusRef(n) {
     const box = $(`cp-ref-${n}`);
     if (!box) return;
-    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    box.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
     box.style.outline = '2px solid var(--s1)';
     setTimeout(() => { box.style.outline = ''; }, 1400);
   }
@@ -4663,7 +5037,7 @@ svg{width:100%;height:auto;display:block}
     } catch (err) {
       $('tr-state').textContent = '失败';
       $('tr-out').replaceChildren(
-        el('p', { class: 'para', style: 'color:var(--warn)' }, `翻译失败：${err.message}`),
+        el('p', { class: 'para', style: 'color:var(--warn-ink)' }, `翻译失败：${err.message}`),
       );
       $('tr-copy').disabled = true;
     } finally {
@@ -4880,7 +5254,7 @@ svg{width:100%;height:auto;display:block}
       // 后端拒绝（列类型不对、图型不支持）时本地预览那版还在，不白屏
       $('viz-state').textContent = '服务端未出图，下面是本地预览';
       $('viz-caption-note').replaceChildren(
-        el('div', { class: 'note', style: 'margin:0;color:var(--warn)' }, `服务端：${err.message}`),
+        el('div', { class: 'note', style: 'margin:0;color:var(--warn-ink)' }, `服务端：${err.message}`),
       );
     }
   }
@@ -5004,7 +5378,7 @@ svg{width:100%;height:auto;display:block}
       renderArxivHits(data);
     } catch (err) {
       $('arx-state').textContent = '检索失败';
-      $('arx-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn)' },
+      $('arx-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn-ink)' },
         `检索失败：${err.message}`));
     } finally {
       ARX.busy = false;
@@ -5066,7 +5440,7 @@ svg{width:100%;height:auto;display:block}
     }
     // 降级信息单独一行：结果照常给，但不能假装"这就是全部"
     const warn = bad.length
-      ? [el('p', { class: 'note', style: 'margin:0 0 10px;color:var(--warn)' },
+      ? [el('p', { class: 'note', style: 'margin:0 0 10px;color:var(--warn-ink)' },
         `以下来源这次没取到：${bad.map((s) => `${s.label}（${s.note}）`).join('；')}`)]
       : [];
     const hint = hlMin > 0
@@ -5229,9 +5603,9 @@ svg{width:100%;height:auto;display:block}
       renderRecommend(data);
     } catch (err) {
       const msg = err.name === 'AbortError'
-        ? '等了两分钟仍未返回，已放弃（arXiv 那边多半在限流）。库内文献不受影响，稍后再点「刷新」。'
+        ? '等了两分钟仍未返回，已放弃（arXiv 那边多半在限流）。库内文献不受影响，稍后再点击「刷新」。'
         : `推荐没取到：${err.message}`;
-      const warn = el('p', { class: 'note', style: 'margin:0 0 12px;color:var(--warn)' }, msg);
+      const warn = el('p', { class: 'note', style: 'margin:0 0 12px;color:var(--warn-ink)' }, msg);
       if (stale) {
         // 刷新失败不该把上一批擦掉：那批仍然是能用的候选论文，
         // 只是得说清"这是旧的"，别让人当成刚刷出来的。
@@ -5266,7 +5640,7 @@ svg{width:100%;height:auto;display:block}
   /** 只负责拼内容，不碰 `#rec-state` —— 刷新失败时要把它挂在错误提示下面。 */
   function renderRecommendBody(data) {
     if (data.degraded && !data.items.length) {
-      return el('p', { class: 'note', style: 'margin:0;color:var(--warn)' },
+      return el('p', { class: 'note', style: 'margin:0;color:var(--warn-ink)' },
         `${data.note || 'arXiv 本次未返回数据'}。稍后点击「刷新」即可，库内文献不受影响。`);
     }
     if (!data.items.length) {
@@ -5276,7 +5650,7 @@ svg{width:100%;height:auto;display:block}
     const rows = data.items.map(recRow);
     if (data.degraded && data.note) {
       // 列表照常给，但必须说清"这批是旧的"—— 否则用户以为这就是最新的
-      rows.unshift(el('p', { class: 'note', style: 'margin:0 0 10px;color:var(--warn)' },
+      rows.unshift(el('p', { class: 'note', style: 'margin:0 0 10px;color:var(--warn-ink)' },
         `${data.note}。这些仍为可用的候选论文，库内文献不受影响。`));
     }
     const wrap = el('div', {});
@@ -5382,7 +5756,7 @@ svg{width:100%;height:auto;display:block}
       }
     } catch (err) {
       $('trk-state').textContent = `订阅没取到：${err.message}`;
-      $('trk-out').replaceChildren(el('p', { class: 'note', style: 'margin:0;color:var(--warn)' },
+      $('trk-out').replaceChildren(el('p', { class: 'note', style: 'margin:0;color:var(--warn-ink)' },
         `订阅没取到：${err.message}`));
     } finally {
       TRK.loading = false;
@@ -5408,7 +5782,7 @@ svg{width:100%;height:auto;display:block}
     }
     const nodes = [];
     if (data.note) {
-      nodes.push(el('p', { class: 'note', style: 'margin:0 0 10px;color:var(--warn)' }, data.note));
+      nodes.push(el('p', { class: 'note', style: 'margin:0 0 10px;color:var(--warn-ink)' }, data.note));
     }
     tracks.forEach((t) => nodes.push(trackCard(t)));
     $('trk-out').replaceChildren(...nodes);
@@ -5471,7 +5845,7 @@ svg{width:100%;height:auto;display:block}
     }, t.categories.join(' / ')));
     const badges = [];
     if (t.new_count) {
-      badges.push(el('span', { class: 'chip', style: 'background:var(--wash);color:var(--s1)' },
+      badges.push(el('span', { class: 'chip', style: 'background:var(--wash);color:var(--s1-ink)' },
         `新增 ${t.new_count}`));
     }
 
@@ -5517,7 +5891,7 @@ svg{width:100%;height:auto;display:block}
       `首次见到 ${agoText(item.first_seen)}`].filter(Boolean).join(' · ');
     return el('div', { style: 'border-top:1px solid var(--hair);padding:8px 0' },
       el('div', { style: 'display:flex;gap:8px;align-items:baseline' },
-        item.is_new ? el('span', { class: 'chip', style: 'color:var(--s1)' }, '新') : '',
+        item.is_new ? el('span', { class: 'chip', style: 'color:var(--s1-ink)' }, '新') : '',
         el('div', { style: 'flex:1;min-width:0;font-weight:600' }, item.title)),
       el('div', { class: 'meta' }, meta),
       el('div', { class: 'act', style: 'margin-top:6px' }, ...actions));
@@ -5610,7 +5984,7 @@ svg{width:100%;height:auto;display:block}
       renderTracking();
       const ran = data.tracks.filter((t) => t.last_run_at).length;
       $('trk-state').textContent = ran
-        ? '已跑完到期的订阅'
+        ? '已抓取到期的订阅'
         : '没有到期的订阅（每条订阅按自己的间隔计时）';
     } catch (err) {
       $('trk-state').textContent = err.status === 409
@@ -5664,7 +6038,7 @@ svg{width:100%;height:auto;display:block}
       RV.data = null;
       stopTick();
       $('rv-state').textContent = '生成失败';
-      $('rv-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn)' },
+      $('rv-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn-ink)' },
         `生成失败：${err.message}`));
       $('rv-refs').replaceChildren();
       $('rv-future').replaceChildren();
@@ -5726,7 +6100,7 @@ svg{width:100%;height:auto;display:block}
       el('span', { class: 'k' }, `[${r.n}]`),
       el('span', {}, `${r.title}${refVersion(r) ? ` ${refVersion(r)}` : ''} · p.${r.page}`),
       el('span', { class: 'raw', style: 'display:block;margin-top:4px' }, `“${r.quote}”`),
-      el('span', { style: 'display:block;margin-top:6px;color:var(--s1)' }, '打开原文 →')),
+      el('span', { style: 'display:block;margin-top:6px;color:var(--s1-ink)' }, '打开原文 →')),
         () => jumpToPaper(r.paper_id, r.page), `打开原文：${r.title} 第 ${r.page} 页`))
       : [el('p', { class: 'note', style: 'margin:0' }, '本次未检索到可用原文。')]));
 
@@ -5785,7 +6159,7 @@ svg{width:100%;height:auto;display:block}
       el('b', {}, t.name),
       el('span', {}, t.description || ''))));
     } catch (err) {
-      $('ag-tools').replaceChildren(el('p', { class: 'note', style: 'margin:0;color:var(--warn)' },
+      $('ag-tools').replaceChildren(el('p', { class: 'note', style: 'margin:0;color:var(--warn-ink)' },
         `读不到工具清单：${err.message}`));
     }
   }
@@ -5862,7 +6236,7 @@ svg{width:100%;height:auto;display:block}
         out.answer));
     }
     if (out.degraded) {
-      parts.push(el('p', { class: 'note', style: 'color:var(--warn);margin:0' },
+      parts.push(el('p', { class: 'note', style: 'color:var(--warn-ink);margin:0' },
         `降级说明：${(out.notes || []).join('；') || '大模型不可用，只保留了工具观测。'}`));
     }
     body.replaceChildren(...parts);
@@ -5919,7 +6293,7 @@ svg{width:100%;height:auto;display:block}
     } catch (err) {
       stopTick();
       $('ag-state').textContent = '';
-      $('ag-plan-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn)' },
+      $('ag-plan-out').replaceChildren(el('p', { class: 'note', style: 'color:var(--warn-ink)' },
         `执行失败：${err.message}`));
     } finally {
       AG.busy = false;
@@ -6072,7 +6446,7 @@ svg{width:100%;height:auto;display:block}
   $('tr-in')?.addEventListener('input', () => {
     const n = $('tr-in').value.length;
     $('tr-count').textContent = `${n} / ${TR_MAX} 字`;
-    $('tr-count').style.color = n > TR_MAX ? 'var(--warn)' : '';
+    $('tr-count').style.color = n > TR_MAX ? 'var(--warn-ink)' : '';
   });
   $('tr-copy')?.addEventListener('click', async () => {
     const text = [...$('tr-out').querySelectorAll('p.para')].map((p) => p.textContent).join('\n\n');
@@ -6245,7 +6619,7 @@ svg{width:100%;height:auto;display:block}
         + (data.claims.length ? ` · ${verifyLine(data.stats, totalHits)}` : '')),
     );
     (data.notes || []).forEach((n) => out.append(
-      el('p', { class: 'note', style: 'margin:0 0 8px;color:var(--warn)' }, n)));
+      el('p', { class: 'note', style: 'margin:0 0 8px;color:var(--warn-ink)' }, n)));
     if (!data.claims.length) {
       // 空结论有两种来路，说法不能一样：
       // 降级时上面已经有原因了；没降级却是空，说明模型按规矩拒绝了 ——
@@ -6313,7 +6687,7 @@ svg{width:100%;height:auto;display:block}
       $('cx-state').textContent = '失败';
       out.replaceChildren(
         el('div', { class: 'q' }, question),
-        el('p', { class: 'note', style: 'margin:0;color:var(--warn)' }, `对比失败：${err.message}`),
+        el('p', { class: 'note', style: 'margin:0;color:var(--warn-ink)' }, `对比失败：${err.message}`),
       );
       box.replaceChildren(el('p', { class: 'note', style: 'margin:0' }, '本次没有拿到证据。'));
     } finally {

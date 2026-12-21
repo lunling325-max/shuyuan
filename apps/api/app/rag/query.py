@@ -14,7 +14,6 @@ BM25 把中文切成 0 个 token，一条都召回不了 —— 词法通道对�
 
 from __future__ import annotations
 
-import re
 
 import os
 
@@ -137,8 +136,10 @@ def looks_relational(question: str) -> bool:
 
 
 def _chapter_of(section: str) -> int | None:
-    m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", section or "")
-    return int(m.group(1)) if m else None
+    """取 section 所属章号；复用章节索引的解析规则，兼容「章标题 › 7.5 小节」。"""
+    from app.retrieval.sections import chapter_of
+
+    return chapter_of(section)
 
 
 def _chapters_by_title(sections, queries: list[str], covered: set[int]) -> set[int] | None:
@@ -156,11 +157,8 @@ def _chapters_by_title(sections, queries: list[str], covered: set[int]) -> set[i
 
     best: list[tuple[float, int]] = []
     for name in sections.names:
-        m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", name or "")
-        if not m:
-            continue
-        num = int(m.group(1))
-        if num in covered:
+        num = _chapter_of(name)
+        if num is None or num in covered:
             continue
         title_terms = {stem(t) for t in split_tokens(name)}
         hits = len(terms & title_terms)
@@ -211,6 +209,52 @@ def _hinted_hits(
             break
         round_no += 1
     return out
+
+
+def _fused_within(
+    retriever, positions: set[int], queries: list[str], *, depth: int
+) -> list[Hit]:
+    """在给定块位置内做多检索式 RRF；每条检索式多取一点，留给跨检索式共识。"""
+    rankings = [retriever.search(q, k=depth, restrict=positions) for q in queries]
+    return reciprocal_rank_fusion([r for r in rankings if r], limit=depth)
+
+
+def _hinted_fusion(
+    retriever, sections, queries: list[str], chapters: set[int], k: int
+) -> list[Hit]:
+    """点名章节内的多路融合，并保证每个点名章节至少有一条证据。
+
+    旧做法按章各取 `k // 章数` 条再轮转，凑满 k 条后完全覆盖全局融合结果。
+    实测在「第 12 章注意力 vs 第 11 章循环网络」上，11 章内容与题意不匹配时
+    仍占一半名额，模型对剩下证据给不出可溯源结论；同时按章截断 RRF 也丢掉了
+    在跨检索式上共识更强的块。改为先在点名章节集合内统一融合，再只给缺席的
+    章节补该章首位块，既不丢相关性，也不丢章节覆盖。
+    """
+    positions = sections.positions_of_chapters(chapters)
+    if not positions:
+        return []
+    depth = max(k + 2, 8)
+    fused = _fused_within(retriever, positions, queries, depth=depth)[:k]
+    if not fused:
+        return []
+    out = list(fused)
+    covered = {_chapter_of(h.chunk.section) for h in out}
+    for num in sorted(chapters):
+        if num in covered:
+            continue
+        chapter_positions = sections.positions_of_chapters({num})
+        if not chapter_positions:
+            continue
+        bucket = _fused_within(retriever, chapter_positions, queries, depth=depth)
+        if not bucket:
+            continue
+        top = bucket[0]
+        if top.chunk.index in {h.chunk.index for h in out}:
+            continue
+        if len(out) >= k:
+            out = out[: k - 1]
+        out.append(top)
+    return out[:k]
 
 
 DIVERSITY_ENV = "RETRIEVAL_DIVERSITY"
@@ -333,13 +377,21 @@ def retrieve(
                     covered = {c for c in (_chapter_of(h.chunk.section) for h in fused_narrow) if c}
                     extra_span = _chapters_by_title(sections, queries, covered)
                 if extra_span and sections is not None:
-                    hinted = _hinted_hits(
-                        retriever, sections, queries, extra_span,
-                        k if not relative_span else max(2, k // 2),
-                    )
+                    if relative_span:
+                        hinted = _hinted_hits(
+                            retriever, sections, queries, extra_span,
+                            max(2, k // 2),
+                        )
+                    else:
+                        hinted = _hinted_fusion(
+                            retriever, sections, queries, extra_span, k
+                        )
                     if hinted:
-                        seen = {id(h.chunk) for h in hinted}
-                        fused_narrow = (hinted + [h for h in fused_narrow if id(h.chunk) not in seen])[:k]
+                        seen = {h.chunk.index for h in hinted}
+                        fused_narrow = (
+                            hinted
+                            + [h for h in fused_narrow if h.chunk.index not in seen]
+                        )[:k]
                 if len(fused_narrow) >= k:
                     # 只有真的用了粗筛才记——退回去用全局时，别让界面说"粗筛过"
                     if trace is not None:

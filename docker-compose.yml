@@ -35,6 +35,9 @@ services:
       # 启动时会 PermissionError: '/app/data/papers'（E-020 真踩过）。
       # 起服务前先：mkdir -p data/papers && chown -R 10001:10001 data
       - ./data:/app/data
+      # 官方预置 PDF：宿主机 ./pdf 只读挂到容器 /app/pdf，启动后后台自动灌入。
+      # 宿主目录不存在时 Docker 会创建空目录，扫描结果为空，不影响服务。
+      - ./pdf:/app/pdf:ro
       # 可选：启用向量检索时挂本地 ONNX 模型，同时设 RETRIEVAL_DENSE=1。
       # 只挂模型不会启用 —— 默认检索路径是纯词法 BM25，这个默认值是有实测依据的（E-004）。
       # - ./models:/app/models:ro

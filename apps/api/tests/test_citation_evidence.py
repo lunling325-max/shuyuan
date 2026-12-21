@@ -10,7 +10,11 @@
 
 from __future__ import annotations
 
-from app.guardrails.citation import Claim, Quote, verify_claims
+from pathlib import Path
+
+import pytest
+
+from app.guardrails.citation import Claim, Quote, _missing_math_symbols, verify_claims
 from app.parsing.chunker import Chunk
 from app.parsing.text_index import Anchor
 
@@ -164,3 +168,125 @@ def test_verbatim_quote_stays_supported():
     claims = [Claim(text="结论", quotes=[Quote(
         doc="p1", text="the dominant sequence transduction models are based on complex networks")])]
     assert verify_claims(claims, {"p1": Index()})[0].status == "supported"
+
+
+# ------------------------------------------------------------ 数学符号逐字复核
+
+
+ROOT = Path(__file__).resolve().parents[3]
+PDF_GQA = ROOT / "pdf" / "2305.13245_GQA.pdf"
+
+
+@pytest.fixture(scope="module")
+def gqa_index():
+    if not PDF_GQA.exists():
+        pytest.skip("GQA 样本不在仓库里")
+    from app.parsing.text_index import TextIndex
+
+    return TextIndex(str(PDF_GQA))
+
+
+def test_missing_greek_letter_is_rejected_even_when_char_ratio_is_high(gqa_index):
+    """漏掉 α 的引文不能被判成逐字命中（E-070 Q47）。
+
+    原文是 `For α = 0.05, ...`，引文写成 `For 0.05, ...`。两者词元流完全一致，
+    整句字符相似度仍有 0.967（高于 0.95）；必须靠数学符号逐字比对拦住。
+    """
+    bad = "For 0.05, training took approximately 600 TPUv3 chip-days."
+    [got] = verify_claims(
+        [Claim(text="uptraining 比例", quotes=[Quote("gqa", bad)])],
+        {"gqa": gqa_index},
+    )
+
+    assert got.status == "unsupported"
+    assert not got.anchors
+    assert "字符级复核" in got.reason
+
+
+def test_verbatim_quote_with_greek_letter_is_supported_and_keeps_symbol(gqa_index):
+    """带 α 的逐字引文不受影响，回显原文里也要真的保留 α。"""
+    good = "For α = 0.05, training took approximately 600 TPUv3 chip-days."
+    [got] = verify_claims(
+        [Claim(text="uptraining 比例", quotes=[Quote("gqa", good)])],
+        {"gqa": gqa_index},
+    )
+
+    assert got.status == "supported"
+    assert got.anchors[0].exact is True
+    assert "α" in got.anchors[0].source_text
+
+
+class FixedAnchorIndex:
+    def __init__(self, source_text: str):
+        self.source_text = source_text
+
+    def find(self, text: str, min_similarity: float = 0.90):
+        return Anchor(
+            page=1,
+            rect=(100, 150, 200, 160),
+            source_text=self.source_text,
+            exact=True,
+            similarity=1.0,
+            token_span=(0, 6),
+        )
+
+
+@pytest.mark.parametrize(
+    ("source", "quote"),
+    [
+        (
+            "The coefficient β = 0.9 controls the decay rate in this longer experiment window",
+            "The coefficient 0.9 controls the decay rate in this longer experiment window",
+        ),
+        (
+            "We set μ = 1e-3 as the learning rate for all training runs in this study",
+            "We set 1e-3 as the learning rate for all training runs in this study",
+        ),
+    ],
+)
+def test_missing_beta_or_mu_is_rejected(source, quote):
+    """β、μ 等非 ASCII 数学字母缺失同样按字符级不复核通过处理。"""
+    assert _missing_math_symbols(quote, source)
+    [got] = verify_claims(
+        [Claim(text="结论", quotes=[Quote("p1", quote)])],
+        {"p1": FixedAnchorIndex(source)},
+    )
+    assert got.status == "unsupported"
+    assert not got.anchors
+
+
+def test_quotes_containing_beta_and_mu_stay_supported():
+    for source in (
+        "The coefficient β = 0.9 controls the decay rate in this longer experiment window",
+        "We set μ = 1e-3 as the learning rate for all training runs in this study",
+    ):
+        [got] = verify_claims(
+            [Claim(text="结论", quotes=[Quote("p1", source)])],
+            {"p1": FixedAnchorIndex(source)},
+        )
+        assert got.status == "supported"
+
+
+def test_r_superscript_formatting_difference_is_still_not_supported():
+    """E-067 的排版差异行为不回归：R^d 写成 Rd 不能挂"逐字命中"。
+
+    这里的整句字符相似度约 0.99（只差一个 ^），单靠 0.95 阈值会放过；
+    数学符号比对把它拦住。
+    """
+    source = "Note that R^d is an orthogonal matrix, which ensures stability during the process"
+    bad = "Note that Rd is an orthogonal matrix, which ensures stability during the process"
+    [got] = verify_claims(
+        [Claim(text="结论", quotes=[Quote("p1", bad)])],
+        {"p1": FixedAnchorIndex(source)},
+    )
+    assert got.status == "unsupported"
+    assert not got.anchors
+
+
+def test_r_superscript_verbatim_quote_stays_supported():
+    source = "Note that R^d is an orthogonal matrix, which ensures stability during the process"
+    [got] = verify_claims(
+        [Claim(text="结论", quotes=[Quote("p1", source)])],
+        {"p1": FixedAnchorIndex(source)},
+    )
+    assert got.status == "supported"

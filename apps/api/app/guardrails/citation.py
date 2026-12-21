@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import difflib
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from app.parsing.text_index import Anchor, TextIndex
@@ -60,6 +62,40 @@ def _char_ratio(quote: str, source: str) -> float:
     if not left or not right:
         return 0.0
     return difflib.SequenceMatcher(None, left, right).ratio()
+
+
+def _math_symbols(text: str) -> Counter[str]:
+    """挑出会被词元切分丢掉、但逐字引用不能漏的数学符号。
+
+    词元流只认 [a-z0-9]+，希腊字母、运算符、上标在切分时消失。字符相似度是
+    按整句长度算的：一句 60 多字的引文漏掉「α =」仍能拿到 0.968，过了 0.95 的阈值
+    （实测 GQA：引文 "For 0.05, ..."、原文 "For α = 0.05, ..."）。
+    所以除了总相似度，还单独要求原文里的数学符号在引文中一个不少。
+
+    收录范围：非 ASCII 字母（α/β/μ 等希腊字母与数学字母）、非 ASCII 的 `Sm`
+    运算符（× ≤ ≥ ∞ − ± 等）、以及数学上标 `^`。ASCII 的 `=`、`+` 不在此列：
+    实测模型常把 `N = 6` 抄成 `N 6`，把它判死会误伤正常问答；连字符、逗号、
+    百分号也不在此列，它们本来就允许在词元匹配里被忽略（E-067 的既有行为）。
+    """
+    counts: Counter[str] = Counter()
+    normalized = unicodedata.normalize("NFKC", text or "")
+    for ch in normalized:
+        category = unicodedata.category(ch)
+        non_ascii_letter = not ch.isascii() and category.startswith("L")
+        non_ascii_operator = not ch.isascii() and category == "Sm"
+        if ch == "^" or non_ascii_letter or non_ascii_operator:
+            counts[ch] += 1
+    return counts
+
+
+def _missing_math_symbols(quote: str, source: str) -> list[str]:
+    """原文里有、引文里却少了的数学符号（按字符计数，重复出现也要对齐）。"""
+    quoted = _math_symbols(quote)
+    missing: list[str] = []
+    for ch, count in _math_symbols(source).items():
+        if quoted.get(ch, 0) < count:
+            missing.append(ch)
+    return sorted(missing)
 
 
 def _evidence_rects(evidence) -> dict[str, list[tuple[int, tuple[float, float, float, float]]]]:
@@ -123,6 +159,7 @@ def verify_claims(
         anchors: list[Anchor] = []
         missing_docs: list[str] = []
         outside = 0
+        char_mismatch = 0
 
         for quote in claim.quotes:
             index = indexes.get(quote.doc)
@@ -139,11 +176,13 @@ def verify_claims(
                 # 词元级已命中，再做一次字符级复核；差太多就按"模糊命中"处理，
                 # 让界面标注"原文需人工确认"，而不是打上"逐字"的标签。
                 ratio = _char_ratio(quote.text, anchor.source_text)
-                if ratio < CHAR_EXACT_RATIO:
+                missing_symbols = _missing_math_symbols(quote.text, anchor.source_text)
+                if ratio < CHAR_EXACT_RATIO or missing_symbols:
                     # 与"逐字"这个宣称保持一致：字符层面不合的引文不采信。
                     # 它既不算命中，也不给出锚点 —— 否则界面上会显示一个
                     # 位置对得上、文字对不上的高亮框，比不给更误导。
-                    outside += 1
+                    # 漏掉 α/β/μ 这类数学符号即使总相似度 > 0.95 也按不合处理。
+                    char_mismatch += 1
                     continue
             if anchor is not None:
                 # 记下这句话出自哪个文档。单篇问答里它恒等于本篇 id，
@@ -155,10 +194,12 @@ def verify_claims(
                 anchors.append(replace(anchor, doc=quote.doc))
 
         if not anchors:
+            parts: list[str] = []
             if outside:
-                reason = f"引用未落在本轮证据块内（{outside} 条引用均不在召回范围）"
-            else:
-                reason = "所有引用均未在原文中命中"
+                parts.append(f"引用未落在本轮证据块内（{outside} 条引用均不在召回范围）")
+            if char_mismatch:
+                parts.append(f"{char_mismatch} 条引用未通过字符级复核（与原文不一致）")
+            reason = "；".join(parts) if parts else "所有引用均未在原文中命中"
             if missing_docs:
                 reason += f"（未知文档: {', '.join(missing_docs)}）"
             results.append(VerifiedClaim(claim=claim, status="unsupported", reason=reason))
@@ -168,12 +209,19 @@ def verify_claims(
                 reason += "（引用尾部被截断，已按最长可验证前缀对齐）"
             if outside:
                 reason += f"；另有 {outside} 条引用不在本轮证据块内，已忽略"
+            if char_mismatch:
+                reason += f"；另有 {char_mismatch} 条引用未通过字符级复核，已忽略"
             results.append(
                 VerifiedClaim(claim=claim, status="supported", anchors=anchors, reason=reason)
             )
         else:
             worst = _format_similarity(min(a.similarity for a in anchors))
-            note = f"；另有 {outside} 条引用不在本轮证据块内，已忽略" if outside else ""
+            notes = []
+            if outside:
+                notes.append(f"另有 {outside} 条引用不在本轮证据块内，已忽略")
+            if char_mismatch:
+                notes.append(f"另有 {char_mismatch} 条引用未通过字符级复核，已忽略")
+            note = "；" + "；".join(notes) if notes else ""
             results.append(
                 VerifiedClaim(
                     claim=claim,

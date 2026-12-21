@@ -22,13 +22,14 @@
       ]
     },
     {
-      "question": "注意力机制（第 12 章）与循环网络（第 11 章）在处理长序列上有什么区别？",
+      "question": "第 11 章残差网络中的跳跃连接，与第 12 章 Transformer 的自注意力在信息传递路径上有什么区别？",
       "chapters": [
         11,
         12
       ],
       "must_contain": [
-        "注意力|attention|序列|长"
+        "残差|residual|跳跃|skip|恒等|identity|路径|path",
+        "注意力|attention|加权|weighted|路由|routing"
       ]
     },
     {
@@ -89,6 +90,28 @@
       ],
       "must_contain": [
         "生成|generat|噪声|判别"
+      ]
+    },
+    {
+      "question": "第 11 章残差网络为什么需要批归一化来稳定前向传播？这与第 7 章的参数初始化问题有什么联系？",
+      "chapters": [
+        7,
+        11
+      ],
+      "must_contain": [
+        "方差|variance",
+        "归一化|normaliz|批|batch",
+        "指数|exponential|翻倍|double|线性|linear"
+      ]
+    },
+    {
+      "question": "第 13 章的图注意力网络与第 12 章的点积自注意力在注意力权重计算上有什么联系？",
+      "chapters": [
+        12,
+        13
+      ],
+      "must_contain": [
+        "注意力|attention|权重|weight|点积|dot"
       ]
     }
   ]

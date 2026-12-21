@@ -31,6 +31,7 @@ import json
 import statistics
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -55,7 +56,7 @@ def _open(req, timeout: float):
     """
     for attempt in range(MAX_RETRY_ON_429 + 1):
         try:
-            return urllib.request.urlopen(req, timeout=timeout)  # noqa: S310
+            return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as exc:
             if exc.code != 429 or attempt == MAX_RETRY_ON_429:
                 raise
@@ -106,6 +107,7 @@ class Result:
     supported: int = 0
     keywords: list[str] = field(default_factory=list)
     anchors: list[AnchorCheck] = field(default_factory=list)
+    evidence: list[dict] = field(default_factory=list)
     took_ms: int = 0
     error: str = ""
 
@@ -144,8 +146,24 @@ class Library:
         return path
 
 
+def _kept_char(ch: str) -> bool:
+    """核验字符流保留哪些字符：字母数字 + 数学符号（α/β/μ、× ≤ ≥ −、`^`）。
+
+    与 `guardrails/citation.py` 的字符级复核同一口径：希腊字母、非 ASCII 运算符、
+    上标在词元切分里会消失，但逐字引用不能漏 —— 独立核验如果只留字母数字，服务端
+    词元流的盲区就会变成核验器的盲区（E-070 Q47 引文漏掉 α 正是如此）。
+    连字符、逗号、百分号以及 ASCII `=`/`+` 仍不保留：分词、断行、标点差异不应
+    影响"这句话在不在页上"。
+    """
+    return (
+        ch.isalnum()
+        or ch == "^"
+        or (not ch.isascii() and unicodedata.category(ch) == "Sm")
+    )
+
+
 def _stream(text: str) -> str:
-    """只留字母数字、转小写。
+    """只留字母数字与数学符号、转小写。
 
     为什么不按词比：pymupdf 的 `get_text("words")` 是按空白切的粗分词，
     `H=1024,` 是一整词、`con tains` 会被拆成两词、纯括号是一词。引文里
@@ -153,7 +171,7 @@ def _stream(text: str) -> str:
     于是"引文确实在页上"会被误判成"找不到"。压成字符流以后，标点、
     连字符断行、词被拆开这些差异全都不再影响定位。
     """
-    return "".join(ch for ch in (text or "").lower() if ch.isalnum())
+    return "".join(ch for ch in (text or "").lower() if _kept_char(ch))
 
 
 def _page_stream(page: pymupdf.Page) -> tuple[str, list[pymupdf.Rect]]:
@@ -163,7 +181,7 @@ def _page_stream(page: pymupdf.Page) -> tuple[str, list[pymupdf.Rect]]:
     for w in page.get_text("words"):
         rect = pymupdf.Rect(w[0], w[1], w[2], w[3])
         for ch in w[4].lower():
-            if ch.isalnum():
+            if _kept_char(ch):
                 chars.append(ch)
                 rects.append(rect)
     return "".join(chars), rects
@@ -313,6 +331,9 @@ def main() -> int:
         "--json", dest="json_out", default="", help="把原始结果写成 JSON"
     )
     parser.add_argument("--only", default="", help="只跑指定题号，逗号分隔，如 1,3,9")
+    parser.add_argument(
+        "--k", type=int, default=6, help="请求接口的召回条数（默认 6，接口允许 1–20）"
+    )
     args = parser.parse_args()
 
     # 相对路径按**仓库根**算，不按当时的工作目录算。README 里的用法是
@@ -351,7 +372,7 @@ def main() -> int:
         try:
             body = _post_json(
                 f"{lib.base}/api/papers/{paper['id']}/qa",
-                {"question": item["question"], "mode": "answer"},
+                {"question": item["question"], "mode": "answer", "k": args.k},
             )
         except Exception as exc:  # noqa: BLE001 —— 一题挂了不影响整轮，但要记下来
             result.error = f"{type(exc).__name__}: {exc}"
@@ -362,6 +383,7 @@ def main() -> int:
             continue
 
         result.took_ms = int(body.get("took_ms") or 0)
+        result.evidence = body.get("evidence") or []
         if paper["id"] not in docs:
             docs[paper["id"]] = pymupdf.open(str(lib.pdf(paper)))
         anchors = [
@@ -455,6 +477,7 @@ def main() -> int:
                 "why": r.why,
                 "took_ms": r.took_ms,
                 "error": r.error,
+                "evidence": r.evidence,
                 "anchors": [a.__dict__ for a in r.anchors],
             }
             for r in results

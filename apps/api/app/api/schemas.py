@@ -73,6 +73,57 @@ class CodeLinkOut(BaseModel):
     )
 
 
+class DataLinkOut(BaseModel):
+    """数据集 / 模型仓库 / 基准页面链接（离线正则抽取，不联网校验）。"""
+
+    url: str = Field(description="规范化后的链接，如 https://huggingface.co/datasets/owner/name")
+    kind: str = Field(
+        default="resource",
+        description="类别：dataset=数据集；model=模型仓库；resource=其他资源页面",
+    )
+    context: str = Field(default="", description="链接在正文中的上下文片段")
+    section: str = ""
+    page: int = 0
+
+
+class ReproStatementOut(BaseModel):
+    """正文里提到代码 / 数据可用性的声明句子。"""
+
+    text: str = Field(description="声明原句，最多 240 字符")
+    kind: str = Field(
+        default="unknown",
+        description="涉及内容：code=代码；data=数据；unknown=无法归类（如仅提到发布模型）",
+    )
+    section: str = ""
+    page: int = 0
+
+
+class ReproducibilityOut(BaseModel):
+    """论文的离线复现画像。字段缺省为空列表，兼容旧响应。"""
+
+    datasets: list[DataLinkOut] = Field(
+        default_factory=list, description="数据集 / 模型 / 资源链接，最多 6 条"
+    )
+    statements: list[ReproStatementOut] = Field(
+        default_factory=list, description="代码 / 数据可用性声明句子，最多 6 条"
+    )
+
+
+class RepoStatusOut(BaseModel):
+    """GitHub 仓库可达性核验结果（按需请求，离线时返回 unreachable / unknown）。"""
+
+    url: str = Field(description="规范化后的仓库链接")
+    status: str = Field(
+        default="unknown",
+        description="ok=可访问；not_found=404；rate_limited=限流；unreachable=网络不可达；unknown=未核验或非 GitHub 链接",
+    )
+    archived: bool | None = Field(default=None, description="仓库是否已归档")
+    stars: int | None = Field(default=None, description="star 数，取不到为 null")
+    pushed_at: str = Field(default="", description="最近一次推送时间（GitHub API 原值）")
+    checked_at: str = Field(default="", description="核验时间（UTC ISO8601）")
+    error: str = Field(default="", description="失败原因；成功时为空")
+
+
 class PaperOut(BaseModel):
     id: str
     filename: str
@@ -96,6 +147,10 @@ class PaperOut(BaseModel):
     code_links: list[CodeLinkOut] = Field(
         default_factory=list,
         description="正文里检出的公开代码仓库链接（已排除参考文献块）",
+    )
+    reproducibility: ReproducibilityOut = Field(
+        default_factory=ReproducibilityOut,
+        description="离线复现画像：数据集/资源链接与代码/数据可用性声明",
     )
     # 只在"刚上传"的响应里填：和库里哪一篇撞了、有多像
     duplicate_of: str | None = None

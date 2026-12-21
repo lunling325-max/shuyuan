@@ -53,3 +53,6 @@ def _disable_native_tools_by_default(monkeypatch):
     需要覆盖原生路径的用例自己 `monkeypatch.setenv("AGENT_NATIVE_TOOLS", "1")`。
     """
     monkeypatch.setenv("AGENT_NATIVE_TOOLS", "0")
+    # 默认关闭启动时自动扫描仓库根 pdf/，避免测试误灌 17 篇演示 PDF；
+    # autoload 专项测试自行显式开启或直接传临时目录。
+    monkeypatch.setenv("PDF_AUTOLOAD", "0")

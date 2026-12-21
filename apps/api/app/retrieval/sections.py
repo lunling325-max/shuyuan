@@ -26,6 +26,35 @@ from app.retrieval.bm25 import stem
 # 一节最多拿多少个块进候选：再多的章节，标题信号已经很弱了
 SECTION_HEAD_CHARS = 240
 
+# 章节路径的常见形态（切块器把标题栈用 " › " 拼接）：
+#   "7.4 Backpropagation algorithm › 7.4.1 ..."          开头就是编号
+#   "Gradients and initialization › 7.5 Parameter ..."  父标题在前，编号在 › 之后
+#   "4. Applications of deep learning › 12.9 ..."       父标题本身带编号，但章号看 › 之后
+#   "Chapter 20 › 20.1 ..."                              "Chapter N ›" 前缀
+_LEADING_CHAPTER = re.compile(r"^\s*(\d+)(?:\.\d+)*\s")
+_PATH_CHAPTER = re.compile(r"›\s*(\d+)(?:\.\d+)*\s")
+_WORD_CHAPTER = re.compile(r"^\s*chapter\s+(\d+)\b", re.IGNORECASE)
+
+
+def chapter_of(section: str) -> int | None:
+    """从 section 路径取所属章号；认不出返回 None。
+
+    为什么不能只匹配开头的数字：切块器保留两级标题栈，大量小节名是
+    `章标题 › 7.5 小节`（780 块 / 401 节里 180 节这样命名）。旧实现只认开头数字，
+    于是这些块既进不了「按章取块」的候选，也不计入评测的章节覆盖。
+    """
+    text = section or ""
+    m = _LEADING_CHAPTER.match(text)
+    if m:
+        return int(m.group(1))
+    m = _PATH_CHAPTER.search(text)
+    if m:
+        return int(m.group(1))
+    m = _WORD_CHAPTER.match(text)
+    if m:
+        return int(m.group(1))
+    return None
+
 
 @dataclass(frozen=True, slots=True)
 class SectionHit:
@@ -99,8 +128,7 @@ class SectionIndex:
         """
         picked: set[int] = set()
         for name, positions in zip(self.names, self.positions):
-            m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", name or "")
-            if m and int(m.group(1)) in chapters:
+            if chapter_of(name) in chapters:
                 picked.update(positions)
         return picked
 

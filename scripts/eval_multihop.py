@@ -6,7 +6,7 @@
 
 判据（全部来自题单，脚本不含题目特有分支）：
 1. `chapters`：证据块覆盖的章号必须包含这里列出的**全部**章号；
-2. `must_contain`：结论里出现期望关键词（"|"表示或）。
+2. `must_contain`：结论里命中每一条期望关键词；每条内 "|" 表示或，多条须全部命中。
 
 用法（项目根目录，服务已起）：
 
@@ -29,8 +29,19 @@ DEFAULT_TASKS = Path(__file__).with_name("multihop_tasks.json")
 
 
 def chapter_of(section: str) -> int | None:
-    """从 section 里取章号：`11.2 Residual connections` → 11。"""
-    m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", section or "")
+    """从 section 里取章号：`11.2 Residual connections` → 11。
+
+    兼容切块器的两级标题栈：`Gradients and initialization › 7.5 ...` → 7、
+    `4. Applications of deep learning › 12.9 ...` → 12、`Chapter 20 › 20.1 ...` → 20。
+    """
+    text = section or ""
+    m = re.match(r"^\s*(\d+)(?:\.\d+)*\s", text)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"›\s*(\d+)(?:\.\d+)*\s", text)
+    if m:
+        return int(m.group(1))
+    m = re.match(r"^\s*chapter\s+(\d+)\b", text, re.IGNORECASE)
     return int(m.group(1)) if m else None
 
 
@@ -64,13 +75,22 @@ def judge(spec: dict, body: dict) -> tuple[bool, str]:
     need = set(spec.get("chapters") or [])
     missing = need - chapters
     answer = "".join((c.get("text") or "") for c in (body.get("claims") or [])) or (body.get("answer") or "")
+    lowered = answer.lower()
 
     if missing:
         return False, f"证据只覆盖章节 {sorted(chapters)}，缺 {sorted(missing)}"
 
-    variants = [v.strip() for p in (spec.get("must_contain") or []) for v in p.split("|") if v.strip()]
-    if variants and not any(v in answer for v in variants):
-        return False, f"结论里没有期望内容：{variants}"
+    # 每一条 must_contain 是一组同义写法（"|"表示或）；多条之间全部命中，
+    # 这样跨两章的题才能要求结论同时覆盖两侧内容，而不是只提一侧就过关。
+    groups = [
+        [v.strip().lower() for v in pattern.split("|") if v.strip()]
+        for pattern in (spec.get("must_contain") or [])
+    ]
+    groups = [g for g in groups if g]
+    absent = [g for g in groups if not any(v in lowered for v in g)]
+    if absent:
+        missing_words = "、".join("/".join(g) for g in absent)
+        return False, f"结论里缺少期望内容：{missing_words}"
 
     return True, f"覆盖章节 {sorted(chapters)}"
 

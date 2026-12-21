@@ -28,6 +28,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app import autoload
 from app.api.deps import (
     WEB_DIR,
     anchor_out,
@@ -67,7 +68,7 @@ from app.api.schemas import (
 )
 from app.bibtex import to_bibtex
 from app.config import load_dotenv
-from app.rag.answer import answer_question
+from app.rag.answer import answer_question, augment_table_evidence
 from app.rag.bilingual import translate_chunk
 from app.rag.copilot import build_outline
 from app.rag.query import expand_query, looks_relational, retrieve
@@ -92,6 +93,8 @@ async def _lifespan(_app: FastAPI):
     from app import tracking
     from app.api.routers import tracking as tracking_routes
 
+    # 后台灌入仓库根 pdf/：守护线程扫描，不阻塞启动与 /api/health
+    autoload.start_autoload(registry)
     task = tracking.start_scheduler(tracking_routes.STORE)
     try:
         yield
@@ -170,6 +173,7 @@ def health() -> dict:
         "chunks": sum(len(p.chunks) for p in papers),
         "memory_mb": _rss_mb(),
         "llm_configured": bool(os.environ.get("DEEPSEEK_API_KEY")),
+        "autoload": autoload.get_status(),
     }
 
 
@@ -565,6 +569,7 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
         hint_chapters=_chapters_in(req.question),
         relational=looks_relational(req.question),
     )
+    hits = augment_table_evidence(req.question, hits, paper.bm25.chunks)
     candidate_chunks = trace.get("candidates", 0) if trace.get("narrowed") else 0
 
     if req.mode == "retrieve" or not hits:
@@ -681,6 +686,7 @@ from app.api.routers import cross as cross_routes  # noqa: E402
 from app.api.routers import dataviz as dataviz_routes  # noqa: E402
 from app.api.routers import formulas as formula_routes  # noqa: E402
 from app.api.routers import recommend as recommend_routes  # noqa: E402
+from app.api.routers import repro as repro_routes  # noqa: E402
 from app.api.routers import review as review_routes  # noqa: E402
 from app.api.routers import stream as stream_routes  # noqa: E402
 from app.api.routers import tools as tool_routes  # noqa: E402
@@ -690,6 +696,7 @@ from app.api.routers import visuals as visual_routes  # noqa: E402
 
 app.include_router(tool_routes.router)
 app.include_router(recommend_routes.router)
+app.include_router(repro_routes.router)
 app.include_router(review_routes.router)
 app.include_router(agent_routes.router)
 app.include_router(dataviz_routes.router)

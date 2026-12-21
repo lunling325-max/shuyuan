@@ -119,6 +119,28 @@
         "office is"
       ],
       "expect_refusal": true
+    },
+    {
+      "task": "FlashAttention 的公开代码仓库地址是什么？",
+      "why": "考察代码仓库检索：应调用 find_code_repo 并给出仓库地址",
+      "must_call_any": [
+        "find_code_repo"
+      ],
+      "must_contain": [
+        "flash-attention"
+      ],
+      "evidence": false
+    },
+    {
+      "task": "库里哪些论文提供了指向 Llama 的公开代码仓库？列出论文标题与仓库地址。",
+      "why": "考察代码仓库清单：应调用 find_code_repo 列出 Llama 与 Llama 2 的仓库",
+      "must_call_any": [
+        "find_code_repo"
+      ],
+      "must_contain": [
+        "facebookresearch/llama"
+      ],
+      "evidence": false
     }
   ]
 }

@@ -288,6 +288,95 @@
       "question": "ResNet 在视频动作识别任务上的准确率是多少？",
       "expect": "refuse",
       "must_contain": []
+    },
+    {
+      "paper": "1810.04805",
+      "question": "BERT 预训练使用了哪两个语料库？",
+      "expect": "answer",
+      "must_contain": [
+        "BooksCorpus",
+        "Wikipedia"
+      ]
+    },
+    {
+      "paper": "2307.09288",
+      "question": "Llama 2 的预训练使用了多少 token 的数据？",
+      "expect": "answer",
+      "must_contain": [
+        "2T|2 trillion|2 万亿|两万亿|2万亿"
+      ]
+    },
+    {
+      "paper": "2307.09288",
+      "question": "Llama 2 为提升大模型推理的可扩展性，采用了哪种注意力机制？",
+      "expect": "answer",
+      "must_contain": [
+        "GQA|grouped-query|grouped query|分组查询|分组注意力"
+      ]
+    },
+    {
+      "paper": "2303.08774",
+      "question": "GPT-4 在 MMLU 基准上的准确率是多少？",
+      "expect": "answer",
+      "must_contain": [
+        "86.4"
+      ]
+    },
+    {
+      "paper": "2303.08774",
+      "question": "What score does GPT-4 achieve on the Uniform Bar Exam?",
+      "expect": "answer",
+      "must_contain": [
+        "298"
+      ]
+    },
+    {
+      "paper": "1911.11423",
+      "question": "SHA-RNN 的训练使用了什么 GPU？",
+      "expect": "answer",
+      "must_contain": [
+        "Titan V|single GPU|single-gpu|单块|单卡|一块"
+      ]
+    },
+    {
+      "paper": "2305.13245",
+      "question": "GQA 论文提出的 uptraining 方法使用了原始预训练算力的多少？",
+      "expect": "answer",
+      "must_contain": [
+        "5%|5 %|0.05|百分之五|5 percent"
+      ]
+    },
+    {
+      "paper": "2205.14135",
+      "question": "FlashAttention 在 GPT-2 的注意力计算上相对 PyTorch 实现加速了多少倍？",
+      "expect": "answer",
+      "must_contain": [
+        "7.6"
+      ]
+    },
+    {
+      "paper": "2307.09288",
+      "question": "Llama 2 训练所用 A100 GPU 的采购单价是多少美元？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2303.08774",
+      "question": "GPT-4 的 API 调用价格是每千 token 多少美元？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "1911.11423",
+      "question": "SHA-RNN 在 ImageNet 图像分类任务上的准确率是多少？",
+      "expect": "refuse",
+      "must_contain": []
+    },
+    {
+      "paper": "2305.13245",
+      "question": "GQA 模型在移动端设备上的推理能耗是多少瓦？",
+      "expect": "refuse",
+      "must_contain": []
     }
   ]
 }

@@ -1,4 +1,4 @@
-"""代码复现链接抽取的测试（全程离线，不依赖 PDF 与网络）。"""
+"""代码复现链接与复现画像抽取的测试（全程离线，不依赖 PDF 与网络）。"""
 
 from __future__ import annotations
 
@@ -7,12 +7,25 @@ from types import SimpleNamespace
 
 from app.reproducibility import (
     AUTHOR,
+    CODE,
+    DATA,
+    DATASET,
+    MAX_DATA_LINKS,
     MAX_LINKS,
+    MAX_STATEMENT_CHARS,
+    MAX_STATEMENTS,
+    MODEL,
+    RESOURCE,
     THIRD_PARTY,
     UNKNOWN,
     CodeLink,
+    DataLink,
+    ReproStatement,
     classify_link,
     extract_code_links,
+    extract_data_links,
+    extract_repro_statements,
+    reproducibility_profile,
 )
 
 
@@ -165,3 +178,187 @@ def test_paper_out_passes_kind_and_defaults_are_compatible():
 
     from app.api.schemas import CodeLinkOut
     assert CodeLinkOut(url="https://github.com/foo/bar").kind == UNKNOWN
+
+
+def test_extracts_data_and_model_links_with_normalization():
+    chunks = [
+        _chunk(
+            "Dataset at https://huggingface.co/datasets/acme/imagenet-v2/tree/main?utm_source=x. "
+            "Model: https://www.huggingface.co/acme/bert-base. "
+            "Archive: http://zenodo.org/record/12345/files/data.zip, "
+            "and benchmark https://paperswithcode.com/sota/mnist.",
+            section="3 Data", page=4,
+        ),
+        _chunk(
+            "Mirror hf.co/datasets/acme/imagenet-v2/ and https://doi.org/10.5281/zenodo.12345.",
+            section="Appendix", page=9,
+        ),
+    ]
+    links = extract_data_links(chunks)
+    assert [link.url for link in links] == [
+        "https://huggingface.co/datasets/acme/imagenet-v2",
+        "https://huggingface.co/acme/bert-base",
+        "https://zenodo.org/records/12345",
+        "https://paperswithcode.com/sota/mnist",
+    ]
+    assert [link.kind for link in links] == [DATASET, MODEL, RESOURCE, RESOURCE]
+    assert links[0].section == "3 Data"
+    assert links[0].page == 4
+    assert "Dataset at" in links[0].context
+
+
+def test_data_links_only_accept_explicit_resource_shapes():
+    chunks = [_chunk(
+        "Docs https://huggingface.co/docs/transformers/index. "
+        "Org https://huggingface.co/acme. "
+        "Kaggle profile https://kaggle.com/acme. "
+        "Kaggle dataset https://kaggle.com/datasets/acme/toy. "
+        "Zenodo home https://zenodo.org/. "
+        "Random https://example.com/datasets/foo. "
+        "Space https://huggingface.co/spaces/acme/demo. "
+        "Figshare https://figshare.com/articles/dataset/toy/42."
+    )]
+    links = extract_data_links(chunks)
+    assert [link.url for link in links] == [
+        "https://kaggle.com/datasets/acme/toy",
+        "https://huggingface.co/spaces/acme/demo",
+        "https://figshare.com/articles/dataset/toy/42",
+    ]
+    assert [link.kind for link in links] == [DATASET, RESOURCE, DATASET]
+
+
+def test_data_links_skip_references_dedupe_and_cap():
+    refs = _chunk(
+        "References\n[1] A. https://huggingface.co/datasets/cited/ref [2] B [3] C [4] D [5] E [6] F",
+        section="References",
+    )
+    chunks = [refs, _chunk(
+        " ".join(f"https://huggingface.co/datasets/org{i}/data{i}" for i in range(10))
+        + " https://huggingface.co/datasets/org0/data0/."
+    )]
+    links = extract_data_links(chunks)
+    assert len(links) == MAX_DATA_LINKS
+    assert links[0].url == "https://huggingface.co/datasets/org0/data0"
+    assert links[-1].url == "https://huggingface.co/datasets/org5/data5"
+    assert all("cited" not in link.url for link in links)
+
+
+def test_extracts_english_statements_and_kinds():
+    chunks = [
+        _chunk(
+            "Our code is available at https://github.com/foo/bar. "
+            "The dataset is available at https://zenodo.org/records/1. "
+            "We release variants of this model with 7B parameters. "
+            "The source code was small enough to fit in the context window. "
+            "No data is available for this subset. "
+            "We use the public dataset available on BigQuery. "
+            "Source code and data are available in the supplementary.",
+            section="1 Introduction", page=2,
+        ),
+        _chunk("Our code is available at https://github.com/foo/bar.", section="9 Appendix", page=8),
+    ]
+    statements = extract_repro_statements(chunks)
+    assert [s.kind for s in statements] == [CODE, DATA, UNKNOWN, CODE]
+    assert statements[0].section == "1 Introduction"
+    assert statements[0].page == 2
+    assert "Our code is available" in statements[0].text
+    assert statements[2].text.startswith("We release variants")
+
+
+def test_extracts_chinese_statements():
+    chunks = [_chunk(
+        "本文代码已开源，详见附录。数据集已公开在项目主页。我们将开源代码与数据。我们使用公开数据集做评测。",
+        section="摘要", page=1,
+    )]
+    statements = extract_repro_statements(chunks)
+    assert [s.kind for s in statements] == [CODE, DATA, CODE]
+    assert "代码已开源" in statements[0].text
+    assert "数据集已公开" in statements[1].text
+
+
+def test_statements_skip_references_truncate_dedupe_and_cap():
+    refs = _chunk(
+        "References\n[1] Our code is available at https://github.com/cited/ref.",
+        section="References",
+    )
+    assert extract_repro_statements([refs]) == []
+
+    long_sentence = (
+        "Our code is available at https://github.com/foo/bar "
+        + "and " * 200
+        + "details."
+    )
+    statements = extract_repro_statements([_chunk(long_sentence)])
+    assert len(statements) == 1
+    assert len(statements[0].text) <= MAX_STATEMENT_CHARS
+    assert statements[0].text.endswith("…")
+
+    repeated = _chunk("Code is available at https://github.com/foo/bar.")
+    assert len(extract_repro_statements([repeated, repeated])) == 1
+
+    many = _chunk(" ".join(
+        f"Group {i} code is available at https://github.com/o/r{i}." for i in range(9)
+    ))
+    capped = extract_repro_statements([many])
+    assert len(capped) == MAX_STATEMENTS
+    assert capped[0].text.startswith("Group 0")
+    assert capped[-1].text.startswith("Group 5")
+
+
+def test_paper_out_passes_reproducibility_profile_and_defaults():
+    from app.api.deps import paper_out
+    from app.api.registry import Paper
+    from app.api.schemas import (
+        DataLinkOut,
+        PaperOut,
+        ReproducibilityOut,
+        ReproStatementOut,
+    )
+
+    paper = Paper(
+        id="abc125", filename="x.pdf", title="X", pages=3,
+        chunks=[_chunk(
+            "Dataset: https://huggingface.co/datasets/acme/toy. "
+            "Code is available at https://github.com/acme/toy.",
+            section="Data", page=2,
+        )],
+        path=Path("unused.pdf"), uploaded_at="2026-01-01T00:00:00+00:00",
+    )
+    out = paper_out(paper)
+    assert [d.url for d in out.reproducibility.datasets] == [
+        "https://huggingface.co/datasets/acme/toy"
+    ]
+    assert out.reproducibility.datasets[0].kind == DATASET
+    assert [s.kind for s in out.reproducibility.statements] == [CODE]
+    assert [s.kind for s in out.code_links] == [AUTHOR]
+    dumped = out.model_dump()
+    assert dumped["reproducibility"]["datasets"][0]["section"] == "Data"
+
+    # 旧响应没有 reproducibility 字段也能通过校验，默认空列表
+    legacy = PaperOut(
+        id="old", filename="old.pdf", title="Old", pages=1, chunks=1, uploaded_at=""
+    )
+    assert legacy.reproducibility.datasets == []
+    assert legacy.reproducibility.statements == []
+    restored = PaperOut.model_validate(legacy.model_dump(exclude={"reproducibility"}))
+    assert restored.reproducibility == ReproducibilityOut()
+
+    # 未知/缺省 kind 有确定默认值
+    assert DataLink(url="https://zenodo.org/records/1").kind == RESOURCE
+    assert DataLinkOut(url="https://zenodo.org/records/1").kind == RESOURCE
+    assert ReproStatement(text="x").kind == UNKNOWN
+    assert ReproStatementOut(text="x").kind == UNKNOWN
+
+
+def test_reproducibility_profile_is_cached_by_paper():
+    from app.api.registry import Paper
+
+    paper = Paper(
+        id="cache-test-paper", filename="x.pdf", title="X", pages=1,
+        chunks=[_chunk("Our code is available at https://github.com/foo/bar.")],
+        path=Path("unused.pdf"), uploaded_at="2026-01-01T00:00:00+00:00",
+    )
+    first = reproducibility_profile(paper)
+    second = reproducibility_profile(paper)
+    assert first is second
+    assert [s.kind for s in first.statements] == [CODE]

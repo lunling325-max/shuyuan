@@ -103,8 +103,22 @@ COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
 # 放在 COPY 应用源码**之前**：模型只依赖这个下载脚本，不依赖应用代码。
 # 之前顺序反了，改一行 Python 都会让 COPY 层失效、连带重下 87 MB 的 encoder，
 # 一次重建多花 20 分钟（2026-12-20 腾讯云实测总构建 33 分钟）。
+#
+# 用 BuildKit 缓存挂载存下载结果：缓存挂载不进入镜像层，但保留在构建机的
+# BuildKit 缓存里，后面的层失效（脚本改动、apt 层变化）时模型文件仍在，
+# 下载脚本对已存在的文件只做哈希校验、不重新下载，构建从十几分钟降到秒级。
+# 缓存挂载本身不会出现在最终镜像中，所以校验通过后必须拷到 /app/models/mfr。
+# sharing=locked 避免多个并发构建同时写同一个缓存目录。
+# 中途被杀留下的半截文件会让哈希校验失败，而脚本对已存在文件只校验不重下；
+# 失败时清空缓存目录再试一次，避免一次坏缓存导致之后每次构建都失败。
 COPY --chown=appuser:appuser scripts/fetch_formula_model.py ./fetch_formula_model.py
-RUN python ./fetch_formula_model.py /app/models/mfr && chown -R appuser:appuser /app/models
+RUN --mount=type=cache,target=/cache,sharing=locked \
+    python ./fetch_formula_model.py /cache/mfr \
+    || { rm -rf /cache/mfr && python ./fetch_formula_model.py /cache/mfr; } \
+    && mkdir -p /app/models \
+    && rm -rf /app/models/mfr \
+    && cp -a /cache/mfr /app/models/mfr \
+    && chown -R appuser:appuser /app/models
 ENV FORMULA_OCR_DIR=/app/models/mfr
 
 # 必须保持和仓库一致的层级：deps.py / main.py 用 `parents[4]` 推导仓库根。

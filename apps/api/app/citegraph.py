@@ -201,23 +201,143 @@ def pagerank(
     return rank
 
 
-def _layout(ranked: list[str], rank: dict[str, float]) -> dict[str, tuple[float, float]]:
-    """同心环布局：排名最高的在圆心，其余按排名向外一圈圈铺开。
+# 前端 renderGraph 的画布常量与标签估算（apps/web/index.html）：
+# 坐标按 520px 正方形放缩到 760×560 的 viewBox；标签字号约 12px，
+# 折行 16 字（库内论文）或截断 14 字（外部文献），每个字符按 6.1px 估宽。
+# 这些数字只用于后台估算碰撞，前端渲染仍按自己的规则计算。
+_CANVAS_W = 760.0
+_CANVAS_H = 560.0
+_CANVAS_SIDE = 520.0
+_CANVAS_CX = 380.0
+_CANVAS_CY = 280.0
+_LABEL_CHAR_W = 6.1
+_LABEL_LINE_H = 13.0
 
-    为什么不用力导向？因为力导向的结果依赖初始位置与迭代顺序，
-    **两次打开同一个库，节点位置会不一样**。演示时点开图谱发现布局变了，
-    读者第一反应是"数据不稳"，信任就没了。环布局是完全确定的。
+# 同心环：容量按半径逐圈增大，相邻节点在环上的弧距约 100px。
+# 旧布局写死 [1, 6, 12, 18] 只覆盖 37 个节点，多出来的节点全部落在
+# 默认坐标 (0.5, 0.5) 堆在圆心；现在按节点数动态补容量，不再有上限。
+_RING_RADII = (0.0, 0.18, 0.31, 0.41, 0.48)
+_RING_CAPS = (1, 6, 10, 13, 15)
 
-    半径按排名给，一眼能看出"谁更靠中心"，比随机散点好读得多。
-    坐标是**正方形**归一化坐标（0..1），前端按短边放缩 —— 各环才是正圆；
-    直接按 660×440 画布放缩会变成椭圆，环上间距一边松一边挤。
+# 碰撞松弛参数（像素，按前端 viewBox 计）。固定轮次与遍历顺序保证确定性。
+_RELAX_ITERS = 150
+_RELAX_DAMPING = 0.5
+_RELAX_PAD = 3.0  # 标签与标签/节点之间留的空隙
+_RELAX_MARGIN = 2.0  # 标签和节点不越出画布
+_MAX_SHIFT = 0.06  # 相对初始环位置的位移上限（归一化坐标，约 31px）
+_MAX_STEP_PX = 25.0
+_XY_MIN = 0.02
+_XY_MAX = 0.98
+
+
+def _short_label(text: str, n: int) -> str:
+    """对应前端 shortLabel：压掉空白，超长截断并加省略号。"""
+    t = " ".join((text or "").split()).strip()
+    return f"{t[: n - 1]}…" if len(t) > n else t
+
+
+def _wrap_label(text: str, per: int = 16) -> list[str]:
+    """对应前端 wrapLabel：按空格折成最多两行，第二行超长再截断。"""
+    t = " ".join((text or "").split()).strip()
+    if len(t) <= per:
+        return [t]
+    cut = t.rfind(" ", 0, per + 1)
+    if cut < per * 0.5:
+        cut = t.find(" ", per)
+    if cut < 0:
+        cut = per
+    first = t[:cut].strip()
+    second = t[cut:].strip()
+    if len(second) > per:
+        second = f"{second[: per - 1]}…"
+    return [first, second]
+
+
+def _label_box(kind: str, label: str, x: float, y: float, radius: float) -> tuple[float, float, float, float]:
+    """按前端规则算标签的估算包围盒 (x0, y0, x1, y1)，单位是 viewBox 像素。
+
+    与 apps/web/index.html 的 renderGraph 保持一致：标签沿节点到圆心的
+    射线向外放，贴左右边时翻到另一侧；多行时上移半行。前端改了标签
+    规则，这里也要跟着改。
     """
-    rings = [1, 6, 12, 18]
-    # 第一环给得远一点：库内论文的节点和标签都最大，挤在圆心附近会互相压住
-    radii = [0.0, 0.24, 0.40, 0.47]
+    lines = _wrap_label(label, 16) if kind == "paper" else [_short_label(label, 14)]
+    width = max((len(line) for line in lines), default=0) * _LABEL_CHAR_W
+    dx, dy = x - _CANVAS_CX, y - _CANVAS_CY
+    dist = math.hypot(dx, dy)
+    lx, ly, anchor = x, y - radius - 9, "middle"
+    if dist > 6:
+        lx = x + (dx / dist) * (radius + 8)
+        ly = y + (dy / dist) * (radius + 8) + 3.5
+        anchor = "middle" if abs(dx) < 10 else ("start" if dx > 0 else "end")
+        if anchor == "start" and lx + width > _CANVAS_W - 6:
+            anchor, lx = "end", x - (dx / dist) * (radius + 8)
+        if anchor == "end" and lx - width < 6:
+            anchor, lx = "start", x + (dx / dist) * (radius + 8)
+    height = (len(lines) - 1) * _LABEL_LINE_H + 12
+    x0 = lx if anchor == "start" else (lx - width if anchor == "end" else lx - width / 2)
+    y0 = ly - (6 if len(lines) > 1 else 0) - 9
+    return (x0, y0, x0 + width, ly + height)
+
+
+def _rect_overlap(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+    pad: float = 0.0,
+) -> tuple[float, float]:
+    """两个矩形在 x、y 方向的重叠量（加 pad 后仍为正才算相撞）。"""
+    return (
+        min(a[2], b[2]) - max(a[0], b[0]) + pad,
+        min(a[3], b[3]) - max(a[1], b[1]) + pad,
+    )
+
+
+def _circle_rect_push(
+    cx: float,
+    cy: float,
+    r: float,
+    box: tuple[float, float, float, float],
+    pad: float = 0.0,
+) -> tuple[float, float, float] | None:
+    """圆与矩形相撞时返回 (nx, ny, depth)：把圆沿法线推离矩形所需的向量。"""
+    x0, y0, x1, y1 = box
+    nx = max(x0, min(cx, x1))
+    ny = max(y0, min(cy, y1))
+    dx, dy = cx - nx, cy - ny
+    dist = math.hypot(dx, dy)
+    if dist > 1e-9:
+        if dist < r + pad:
+            return (dx / dist, dy / dist, r + pad - dist)
+        return None
+    # 圆心落在矩形内部：选最近的一条边推出去
+    left, right, top, bottom = cx - x0, x1 - cx, cy - y0, y1 - cy
+    nearest = min(left, right, top, bottom)
+    if nearest >= r + pad:
+        return None
+    if nearest == left:
+        return (-1.0, 0.0, r + pad + left)
+    if nearest == right:
+        return (1.0, 0.0, r + pad + right)
+    if nearest == top:
+        return (0.0, -1.0, r + pad + top)
+    return (0.0, 1.0, r + pad + bottom)
+
+
+def _ring_counts(n: int) -> list[int]:
+    """各环容量。节点多于基础容量时，把余量逐个加到当前最松的外圈。"""
+    caps = list(_RING_CAPS)
+    total = sum(caps)
+    for _ in range(max(0, n - total)):
+        idx = max(range(1, len(caps)), key=lambda i: (_RING_RADII[i] / caps[i], -i))
+        caps[idx] += 1
+    return caps
+
+
+def _ring_positions(ranked: list[str]) -> dict[str, tuple[float, float]]:
+    """纯同心环布局：排名最高的在圆心，其余按排名向外一圈圈铺开。"""
+    caps = _ring_counts(len(ranked))
     pos: dict[str, tuple[float, float]] = {}
     i = 0
-    for ring, (cap, r) in enumerate(zip(rings, radii)):
+    for ring, (cap, r) in enumerate(zip(caps, _RING_RADII)):
         members = ranked[i : i + cap]
         i += len(members)
         if not members:
@@ -234,6 +354,187 @@ def _layout(ranked: list[str], rank: dict[str, float]) -> dict[str, tuple[float,
             ang = offset + k * step
             pos[node_id] = (0.5 + r * math.cos(ang), 0.5 + r * math.sin(ang))
     return pos
+
+
+def _relax_labels(
+    ranked: list[str],
+    pos: dict[str, tuple[float, float]],
+    rank: dict[str, float],
+    labels: dict[str, str],
+    kinds: dict[str, str],
+    cited_by: dict[str, int],
+) -> dict[str, tuple[float, float]]:
+    """在环布局上做确定性的标签碰撞松弛。
+
+    节点保持在画布内的 [0.02, 0.98] 且相对初始位置位移不超过 6%；
+    排名第一的节点固定在圆心（既有约定）。每次遍历的顺序固定、
+    无随机数，因此同样的输入永远得到同样的坐标。
+    """
+    ids = list(ranked)
+    n = len(ids)
+    max_rank = max((rank.get(nid, 0.0) for nid in ids), default=0.0) or 1.0
+
+    radius: dict[str, float] = {}
+    for nid in ids:
+        if kinds.get(nid, "paper") == "paper":
+            radius[nid] = 10.0 + 22.0 * math.sqrt(max(rank.get(nid, 0.0), 0.0) / max_rank)
+        else:
+            radius[nid] = 5.0 + 2.4 * math.sqrt(max(cited_by.get(nid, 0), 0))
+
+    init = {nid: pos.get(nid, (0.5, 0.5)) for nid in ids}
+    cur = {nid: [init[nid][0], init[nid][1]] for nid in ids}
+    fixed = ids[0]
+
+    def geometry(nid: str) -> tuple[float, float, float, tuple[float, float, float, float]]:
+        x = _CANVAS_CX + (cur[nid][0] - 0.5) * _CANVAS_SIDE
+        y = _CANVAS_CY + (cur[nid][1] - 0.5) * _CANVAS_SIDE
+        r = radius[nid]
+        box = _label_box(kinds.get(nid, "paper"), labels.get(nid, nid), x, y, r)
+        return (x, y, r, box)
+
+    for _ in range(_RELAX_ITERS):
+        geom = [geometry(nid) for nid in ids]
+        fx = [0.0] * n
+        fy = [0.0] * n
+        hit = False
+
+        # 节点圆之间
+        for i in range(n):
+            xa, ya, ra, _ = geom[i]
+            for j in range(i + 1, n):
+                xb, yb, rb, _ = geom[j]
+                dx, dy = xb - xa, yb - ya
+                dist = math.hypot(dx, dy)
+                if dist < ra + rb + _RELAX_PAD:
+                    hit = True
+                    if dist < 1e-9:
+                        ang = ((i * 7 + j * 13) % 360) * math.pi / 180
+                        dx, dy, dist = math.cos(ang), math.sin(ang), 1.0
+                    ux, uy = dx / dist, dy / dist
+                    push = ra + rb + _RELAX_PAD - dist
+                    fx[i] -= ux * push
+                    fy[i] -= uy * push
+                    fx[j] += ux * push
+                    fy[j] += uy * push
+
+        # 标签矩形之间
+        for i in range(n):
+            box_a = geom[i][3]
+            for j in range(i + 1, n):
+                box_b = geom[j][3]
+                ox, oy = _rect_overlap(box_a, box_b, _RELAX_PAD)
+                if ox > 0 and oy > 0:
+                    hit = True
+                    cax, cay = (box_a[0] + box_a[2]) / 2, (box_a[1] + box_a[3]) / 2
+                    cbx, cby = (box_b[0] + box_b[2]) / 2, (box_b[1] + box_b[3]) / 2
+                    if ox <= oy:
+                        push = ox if cbx >= cax else -ox
+                        fx[i] -= push
+                        fx[j] += push
+                    else:
+                        push = oy if cby >= cay else -oy
+                        fy[i] -= push
+                        fy[j] += push
+
+        # 标签压到别人的节点圆（双向都检查）
+        for i in range(n):
+            box_a = geom[i][3]
+            for j in range(n):
+                if i == j:
+                    continue
+                xb, yb, rb, _ = geom[j]
+                res = _circle_rect_push(xb, yb, rb, box_a, _RELAX_PAD)
+                if res is not None:
+                    hit = True
+                    nx, ny, depth = res
+                    fx[j] += nx * depth
+                    fy[j] += ny * depth
+                    fx[i] -= nx * depth
+                    fy[i] -= ny * depth
+
+        # 边界：标签和节点圆都不能越出画布
+        for i, nid in enumerate(ids):
+            x, y, r, box = geom[i]
+            px = py = 0.0
+            if box[0] < _RELAX_MARGIN:
+                px += _RELAX_MARGIN - box[0]
+            if box[2] > _CANVAS_W - _RELAX_MARGIN:
+                px -= box[2] - (_CANVAS_W - _RELAX_MARGIN)
+            if box[1] < _RELAX_MARGIN:
+                py += _RELAX_MARGIN - box[1]
+            if box[3] > _CANVAS_H - _RELAX_MARGIN:
+                py -= box[3] - (_CANVAS_H - _RELAX_MARGIN)
+            if x - r < _RELAX_MARGIN:
+                px += _RELAX_MARGIN - (x - r)
+            if x + r > _CANVAS_W - _RELAX_MARGIN:
+                px -= x + r - (_CANVAS_W - _RELAX_MARGIN)
+            if y - r < _RELAX_MARGIN:
+                py += _RELAX_MARGIN - (y - r)
+            if y + r > _CANVAS_H - _RELAX_MARGIN:
+                py -= y + r - (_CANVAS_H - _RELAX_MARGIN)
+            if px or py:
+                hit = True
+                fx[i] += px
+                fy[i] += py
+
+        if not hit:
+            break
+
+        for i, nid in enumerate(ids):
+            if nid == fixed:
+                continue
+            sx, sy = fx[i] * _RELAX_DAMPING, fy[i] * _RELAX_DAMPING
+            step = math.hypot(sx, sy)
+            if step > _MAX_STEP_PX:
+                sx *= _MAX_STEP_PX / step
+                sy *= _MAX_STEP_PX / step
+            nx = cur[nid][0] + sx / _CANVAS_SIDE
+            ny = cur[nid][1] + sy / _CANVAS_SIDE
+            nx = min(_XY_MAX, max(_XY_MIN, nx))
+            ny = min(_XY_MAX, max(_XY_MIN, ny))
+            # 相对初始环位置的总位移封顶，避免整体布局被推歪
+            dx = (nx - init[nid][0]) * _CANVAS_SIDE
+            dy = (ny - init[nid][1]) * _CANVAS_SIDE
+            dist = math.hypot(dx, dy)
+            limit = _MAX_SHIFT * _CANVAS_SIDE
+            if dist > limit:
+                k = limit / dist
+                nx = init[nid][0] + dx * k / _CANVAS_SIDE
+                ny = init[nid][1] + dy * k / _CANVAS_SIDE
+            cur[nid] = [
+                min(_XY_MAX, max(_XY_MIN, nx)),
+                min(_XY_MAX, max(_XY_MIN, ny)),
+            ]
+
+    return {nid: (cur[nid][0], cur[nid][1]) for nid in ids}
+
+
+def _layout(
+    ranked: list[str],
+    rank: dict[str, float],
+    *,
+    labels: dict[str, str] | None = None,
+    kinds: dict[str, str] | None = None,
+    cited_by: dict[str, int] | None = None,
+) -> dict[str, tuple[float, float]]:
+    """同心环布局：排名最高的在圆心，其余按排名向外一圈圈铺开。
+
+    为什么不用力导向？因为力导向的结果依赖初始位置与迭代顺序，
+    **两次打开同一个库，节点位置会不一样**。演示时点开图谱发现布局变了，
+    读者第一反应是"数据不稳"，信任就没了。环布局是完全确定的。
+
+    半径按排名给，一眼能看出"谁更靠中心"，比随机散点好读得多。
+    坐标是**正方形**归一化坐标（0..1），前端按短边放缩 —— 各环才是正圆；
+    直接按 660×440 画布放缩会变成椭圆，环上间距一边松一边挤。
+
+    传了标签信息时，再做固定轮次的确定性碰撞松弛，减少标签互相压住。
+    """
+    if not ranked:
+        return {}
+    pos = _ring_positions(ranked)
+    if labels is None:
+        return pos
+    return _relax_labels(ranked, pos, rank, labels, kinds or {}, cited_by or {})
 
 
 # ---------------------------------------------------------------- 建图
@@ -379,7 +680,13 @@ def build_graph(papers: list[PaperLike], *, max_external: int = MAX_EXTERNAL) ->
         return (0 if nid.startswith("paper:") else 1, -rank.get(nid, 0.0), -in_deg[nid], nid)
 
     ranked = sorted(labels, key=order_key)
-    pos = _layout(ranked, rank)
+    pos = _layout(
+        ranked,
+        rank,
+        labels={nid: labels[nid][0] for nid in ranked},
+        kinds={nid: labels[nid][1] for nid in ranked},
+        cited_by=dict(in_deg),
+    )
 
     graph.nodes = [
         GraphNode(

@@ -142,7 +142,14 @@ DECIDE_SYSTEM_PROMPT = """你是科研助手 Agent 的执行器。你刚执行�
   在 answer 里说明还有多少条未展开。
 - 任务里出现"依据 / 原文 / 证据 / 引用"这类要求时，finish 必须带 evidence，
   而且 evidence 只能取自本轮观测；空手收尾等于没有交付任务要的东西。
-- 信息已经足够就 finish，不要为了多调工具而继续。"""
+- 信息已经足够就 finish，不要为了多调工具而继续。
+- 多轮检索仍没有找到与问题相关的证据时，直接收尾并说明库内没有相关内容，
+  不要继续更换关键词重复检索。"""
+
+NATIVE_DECIDE_SUFFIX = (
+    "\n\n本轮工具已通过 tools 参数提供：继续调用时发起 tool call，"
+    "收尾时调用 finish 工具；工具调用 JSON 不写入回复正文。"
+)
 
 
 @dataclass(slots=True)
@@ -481,6 +488,158 @@ def _decision_user(
     return "\n".join(lines)
 
 
+def _decode_json_prefix(text: str) -> tuple[dict | list | None, int]:
+    """从字符串开头解一个 JSON 对象或数组，返回 (值, 结束位置)；失败返回 (None, 0)。"""
+    if not text.startswith(("{", "[")):
+        return None, 0
+    try:
+        payload, end = json.JSONDecoder().raw_decode(text)
+    except ValueError:
+        return None, 0
+    return (payload, end) if isinstance(payload, (dict, list)) else (None, 0)
+
+
+def _is_tool_call_envelope(obj: dict, tool_names: set[str]) -> bool:
+    """判断一个 JSON 对象是否明确属于工具调用协议，避免误伤普通 JSON 示例。"""
+    names = {name.casefold() for name in tool_names}
+    if isinstance(obj.get("tool_calls"), list):
+        return True
+    fn = obj.get("function")
+    if isinstance(fn, dict):
+        fn_name = fn.get("name")
+        if obj.get("type") == "function":
+            return True
+        if isinstance(fn_name, str) and fn_name.strip().casefold() in names:
+            return True
+    has_arg_field = any(key in obj for key in ("args", "arguments", "parameters"))
+    action = obj.get("action")
+    if isinstance(action, str):
+        act = action.strip().casefold()
+        if act in {"call", "finish", "tool_call", "invoke", "tool"} and has_arg_field:
+            return True
+        if act in {"call", "finish"}:
+            return True
+        if act in names:
+            return True
+    tool = obj.get("tool")
+    if isinstance(tool, str) and tool.strip().casefold() in names:
+        return True
+    name = obj.get("name")
+    if (
+        isinstance(name, str)
+        and name.strip().casefold() in names
+        and has_arg_field
+    ):
+        return True
+    return False
+
+
+def _is_tool_call_payload(payload: object, tool_names: set[str]) -> bool:
+    """单个 envelope 或多个 envelope 组成的数组才算工具调用载荷。"""
+    if isinstance(payload, dict):
+        return _is_tool_call_envelope(payload, tool_names)
+    if isinstance(payload, list) and payload:
+        return all(
+            isinstance(item, dict) and _is_tool_call_envelope(item, tool_names)
+            for item in payload
+        )
+    return False
+
+
+def _strip_leading_tool_call_json(text: str, tool_names: set[str]) -> str:
+    """移除回答开头明确的工具调用 JSON / 代码块，保留后续正文。
+
+    只处理开头连续的 envelope；正常代码块、普通 JSON 示例以及正文中段的
+    代码块一律原样保留。未命中时返回原字符串。
+    """
+    if not text:
+        return text
+    names = {name.casefold() for name in tool_names}
+    remaining = text.lstrip()
+    changed = False
+    while remaining:
+        fence = re.match(r"```[ \t]*(?:json)?[ \t]*\r?\n?", remaining, re.IGNORECASE)
+        if fence:
+            close = remaining.find("```", fence.end())
+            inner = remaining[fence.end(): close if close != -1 else len(remaining)]
+            inner = inner.lstrip()
+            payload, end = _decode_json_prefix(inner)
+            if payload is not None and _is_tool_call_payload(payload, names):
+                rest_inner = inner[end:].lstrip()
+                while rest_inner:
+                    extra, extra_end = _decode_json_prefix(rest_inner)
+                    if extra is None or not _is_tool_call_payload(extra, names):
+                        break
+                    rest_inner = rest_inner[extra_end:].lstrip()
+                if (
+                    isinstance(payload, dict)
+                    and str(payload.get("action") or "").strip().lower() == "finish"
+                ):
+                    inner_answer = payload.get("answer")
+                    prefix = inner_answer.strip() if isinstance(inner_answer, str) else ""
+                    if prefix and rest_inner:
+                        rest_inner = f"{prefix}\n{rest_inner}"
+                    elif prefix:
+                        rest_inner = prefix
+                outside = remaining[close + 3:] if close != -1 else ""
+                if rest_inner and outside.strip():
+                    remaining = f"{rest_inner}\n{outside.lstrip()}".lstrip()
+                else:
+                    remaining = (rest_inner or outside.lstrip()).lstrip()
+                changed = True
+                continue
+
+        payload, end = _decode_json_prefix(remaining)
+        if payload is not None and _is_tool_call_payload(payload, names):
+            if (
+                isinstance(payload, dict)
+                and str(payload.get("action") or "").strip().lower() == "finish"
+            ):
+                inner_answer = payload.get("answer")
+                tail = remaining[end:].lstrip()
+                prefix = inner_answer.strip() if isinstance(inner_answer, str) else ""
+                if prefix and tail:
+                    remaining = f"{prefix}\n{tail}"
+                else:
+                    remaining = prefix or tail
+            else:
+                remaining = remaining[end:].lstrip()
+            changed = True
+            continue
+        break
+    return remaining.strip() if changed else text
+
+
+def _looks_like_tool_call_text(text: str, tool_names: set[str]) -> bool:
+    """无法完整解析、但明显像工具调用 JSON 的文本，防止整段当答案返回。"""
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        fence = re.match(r"```[ \t]*(json)?[ \t]*\r?\n?", stripped, re.IGNORECASE)
+        if fence is None or fence.group(1) is None:
+            return False
+        stripped = stripped[fence.end():]
+    if not stripped.startswith(("{", "[")):
+        return False
+    payload, _ = _decode_json_prefix(stripped)
+    if payload is not None:
+        return _is_tool_call_payload(payload, tool_names)
+    markers = ('"action"', '"tool_calls"', '"tool"', '"arguments"', '"args"')
+    if any(marker in stripped for marker in markers):
+        return True
+    return any(f'"{name}"' in stripped for name in tool_names)
+
+
+# DeepSeek 原生工具协议在少数情况下会把工具调用标记（如 `<｜tool▁calls▁begin｜>`、
+# `</｜｜DSML｜｜ parameter>`）当作正文吐出来。它们不是答案，必须剥掉；
+# 剥完为空时按"没有给出结论"处理，走回退/观测摘要，不把原始标记展示给用户。
+_TOOL_MARKUP_RE = re.compile(r"<[^<>]{0,240}(?:DSML|tool▁)[^<>]{0,240}>")
+
+
+def _strip_model_tool_markup(text: str) -> str:
+    cleaned = _TOOL_MARKUP_RE.sub("", text or "")
+    return cleaned.strip()
+
+
 def _ask_decision_native(
     task: str, trace: list[TraceEntry], tools: ToolRegistry, remaining: int
 ) -> tuple[object | None, str]:
@@ -492,11 +651,12 @@ def _ask_decision_native(
     from app.llm.client import chat_tools, tool_schemas
 
     catalog = tool_schemas(tools.describe())
+    tool_names = set(tools.names())
     try:
         message = chat_tools(
             _decision_user(task, trace, tools, remaining),
             tools=catalog + [FINISH_TOOL],
-            system=DECIDE_SYSTEM_PROMPT,
+            system=DECIDE_SYSTEM_PROMPT + NATIVE_DECIDE_SUFFIX,
             temperature=0.0,
         )
     except Exception as exc:  # noqa: BLE001 —— 网关不支持 tools 时走回退
@@ -505,29 +665,46 @@ def _ask_decision_native(
     calls = message.get("tool_calls") or []
     if not calls:
         # 模型没走 tool_calls，直接把我们的协议当文本吐了出来 —— 实测会发生。
-        # 先按协议解析；解析不出再当作纯文本结论，不要整段 JSON 塞进答案。
+        # 合法的 action=call/finish 照常复用；开头的工具调用 envelope 清理后再用；
+        # 只剩工具调用 JSON 时返回错误，让上层回退重试，绝不整段塞进答案。
         content = message.get("content")
         if isinstance(content, str) and content.strip():
             from app.llm.client import first_json_object
 
-            parsed = first_json_object(content)
-            if isinstance(parsed, dict) and str(parsed.get("action") or "").lower() in {"call", "finish"}:
-                return parsed, ""
-            return {"action": "finish", "answer": content.strip(), "evidence": []}, ""
+            text = _strip_model_tool_markup(content.strip())
+            if not text:
+                return None, "模型输出了工具调用标记而非结论"
+            parsed = first_json_object(text)
+            if isinstance(parsed, dict):
+                action = str(parsed.get("action") or "").strip().lower()
+                if action in {"call", "finish"}:
+                    return parsed, ""
+            cleaned = _strip_leading_tool_call_json(text, tool_names)
+            if cleaned != text:
+                if cleaned.strip():
+                    return {"action": "finish", "answer": cleaned, "evidence": []}, ""
+                return None, "模型以正文返回了工具调用 JSON，未给出可展示结论"
+            if _looks_like_tool_call_text(text, tool_names):
+                return None, "模型以正文返回了无法解析的工具调用 JSON"
+            return {"action": "finish", "answer": text, "evidence": []}, ""
         return None, "模型既没调用工具也没给出文本"
 
     fn = (calls[0] or {}).get("function") or {}
     name = fn.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None, "模型工具调用缺少函数名"
     raw_args = fn.get("arguments") or "{}"
     try:
         args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
     except (ValueError, TypeError):
-        args = {}
+        return None, "模型工具调用参数不是合法 JSON"
+    if not isinstance(args, dict):
+        return None, "模型工具调用参数不是 JSON 对象"
 
     if name == "finish":
         return {
             "action": "finish",
-            "answer": str(args.get("answer") or ""),
+            "answer": _strip_model_tool_markup(str(args.get("answer") or "")),
             "evidence": args.get("evidence") if isinstance(args.get("evidence"), list) else [],
         }, ""
     return {"action": "call", "tool": name, "args": args, "why": ""}, ""
@@ -684,11 +861,15 @@ def _cap_answer(text: str, limit: int = MAX_ANSWER_CHARS) -> str:
     """回答截断保留换行：清单型回答需要一行一条，压成一行会难读。"""
     if len(text) <= limit:
         return text
-    head = text[:limit]
+    suffix = "\n…（回答过长，已截断）"
+    if limit <= len(suffix):
+        return text[:limit]
+    budget = limit - len(suffix)
+    head = text[:budget]
     cut = head.rfind("\n")
-    if cut >= limit * 3 // 4:
+    if cut >= budget * 3 // 4:
         head = head[:cut]
-    return head + "\n…（回答过长，已截断）"
+    return head + suffix
 
 
 _LIST_TOOLS = frozenset({"find_code_repo", "list_papers"})
@@ -977,8 +1158,27 @@ def run_task(
             f"不再执行剩余 {len(queue)} 步。"
         )
 
-    has_model_answer = finish_answer is not None and bool(finish_answer.strip())
-    raw_answer = finish_answer if has_model_answer else _local_answer(trace)
+    tool_names = set(tools.names())
+    cleaned_finish: str | None = None
+    if isinstance(finish_answer, str):
+        cleaned_finish = _strip_leading_tool_call_json(finish_answer, tool_names)
+        if cleaned_finish != finish_answer:
+            if cleaned_finish.strip():
+                notes.append("已清理回答开头的工具调用 JSON。")
+            else:
+                notes.append("模型收尾只给出了工具调用 JSON，已改用工具观测摘要。")
+        without_markup = _strip_model_tool_markup(cleaned_finish)
+        if without_markup != cleaned_finish:
+            cleaned_finish = without_markup
+            if cleaned_finish:
+                notes.append("已清理回答中的工具调用标记。")
+            else:
+                notes.append("模型收尾只给出了工具调用标记，已改用工具观测摘要。")
+    has_model_answer = cleaned_finish is not None and bool(cleaned_finish.strip())
+    raw_answer = cleaned_finish if has_model_answer else _local_answer(trace)
+    raw_answer = _strip_model_tool_markup(_strip_leading_tool_call_json(raw_answer, tool_names))
+    if not raw_answer.strip():
+        raw_answer = _local_answer(trace)
     answer = _cap_answer(raw_answer, MAX_ANSWER_CHARS)
     answer = _complete_list_answer(task, answer, trace)
     answer = _cap_answer(answer, MAX_ANSWER_CHARS)

@@ -102,13 +102,21 @@ class TextIndex:
         self.path = pdf_path
         self.tokens: list[Token] = []
         self._postings: dict[str, list[int]] = defaultdict(list)
+        # 纯符号词（α、=、→ 等）切不出 token，不会进入 tokens；但回显原文时必须原样保留，
+        # 否则 source_text 会漏掉数学符号，字符级复核拿一份"已经缺字的原文"去比引文，
+        # 漏掉 α 的引文反而会被判成逐字命中（实测 GQA 的 For α = 0.05）。
+        self._symbol_words: dict[int, str] = {}
 
         word_no = 0
 
         def emit(raw: str, page_no: int, rect: tuple[float, float, float, float]) -> None:
             nonlocal word_no
             word_no += 1
-            for piece in split_tokens(raw):
+            pieces = split_tokens(raw)
+            if not pieces:
+                self._symbol_words[word_no] = raw
+                return
+            for piece in pieces:
                 pos = len(self.tokens)
                 self.tokens.append(
                     Token(text=piece, raw=raw, page=page_no, rect=rect, word_id=word_no)
@@ -254,13 +262,19 @@ class TextIndex:
         y0 = min(t.rect[1] for t in span)
         x1 = max(t.rect[2] for t in span)
         y1 = max(t.rect[3] for t in span)
-        # 一个原文词切出的多个 token 只回显一次，否则 "self-attention" 会被拼两遍
-        words: list[str] = []
-        last_word = -1
+        # 一个原文词切出的多个 token 只回显一次，否则 "self-attention" 会被拼两遍。
+        # 同时按 word_id 顺序把中间没有 token 的纯符号词补回来（α、= 等），
+        # 保证 source_text 是真正的原文片段，而不只是"能切出词元的那些词"。
+        token_raw: dict[int, str] = {}
         for t in span:
-            if t.word_id != last_word:
-                words.append(t.raw)
-                last_word = t.word_id
+            token_raw.setdefault(t.word_id, t.raw)
+        words: list[str] = []
+        for wid in range(span[0].word_id, span[-1].word_id + 1):
+            raw = token_raw.get(wid)
+            if raw is None:
+                raw = self._symbol_words.get(wid)
+            if raw is not None:
+                words.append(raw)
         return Anchor(
             page=span[0].page,
             rect=(x0, y0, x1, y1),

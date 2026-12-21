@@ -31,7 +31,13 @@ jobs:
       - name: Lint with ruff
         run: uvx --from ruff==0.17.8 ruff check app tests
 
-      # 演示 PDF 不在仓库里（pdf/ 被 .gitignore）；tests/conftest.py 会在缺失时
-      # 跳过依赖它们的模块，其余用例照常运行。
+      # 演示 PDF 不在仓库里（pdf/ 被 .gitignore）。先按 docs/PAPER-SOURCES.md 校验下载
+      # arXiv 公开论文；下载失败不阻塞测试，依赖缺失 PDF 的模块由 conftest.py 自动跳过。
+      - name: Fetch demo PDFs
+        continue-on-error: true
+        timeout-minutes: 10
+        run: uv run --frozen python ../../scripts/fetch_demo_pdfs.py
+
+      # tests/conftest.py 在 PDF 缺失时跳过依赖它们的模块，其余用例照常运行。
       - name: Run tests
         run: uv run --frozen pytest -q

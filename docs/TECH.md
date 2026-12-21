@@ -34,7 +34,7 @@
 <div class="row"><span class="t">3. 关键技术一：抗幻觉溯源</span><span class="p">6</span></div>
 <div class="row l3"><span class="t">3.1 机制</span><span class="p">6</span></div>
 <div class="row l3"><span class="t">3.2 三个把校验器打回重做的 bug（E-002）</span><span class="p">8</span></div>
-<div class="row l3"><span class="t">3.3 一个已知边界（诚实声明）</span><span class="p">9</span></div>
+<div class="row l3"><span class="t">3.3 一个已知边界（诚实声明）</span><span class="p">8</span></div>
 <div class="row l3"><span class="t">3.4 编号是给人看的指针，不是证据的身份</span><span class="p">9</span></div>
 <div class="row l3"><span class="t">3.5 跨文献对比：一条结论，两条引用，各回各家</span><span class="p">9</span></div>
 <div class="row"><span class="t">4. 关键技术二：跨语言检索</span><span class="p">9</span></div>
@@ -42,28 +42,29 @@
 <div class="row l3"><span class="t">4.2 评测集与结论</span><span class="p">9</span></div>
 <div class="row l3"><span class="t">4.3 断网也要能用：内置术语表（离线跨语言）</span><span class="p">10</span></div>
 <div class="row l3"><span class="t">4.4 评测方法本身的一个教训</span><span class="p">10</span></div>
-<div class="row l3"><span class="t">4.5 划词翻译：只翻选中的那一句</span><span class="p">11</span></div>
+<div class="row l3"><span class="t">4.5 划词翻译：只翻选中的那一句</span><span class="p">10</span></div>
 <div class="row l3"><span class="t">4.6 长文档：章节粗筛 → 块级检索</span><span class="p">11</span></div>
+<div class="row l3"><span class="t">4.7 融合打分的对照（负结果）</span><span class="p">11</span></div>
 <div class="row"><span class="t">5. 关键技术三：多模态解析</span><span class="p">11</span></div>
 <div class="row l3"><span class="t">5.1 扫描件：无文字层 PDF</span><span class="p">11</span></div>
 <div class="row l3"><span class="t">5.2 表格：把版面还原成行×列</span><span class="p">12</span></div>
 <div class="row l3"><span class="t">5.3 插图</span><span class="p">13</span></div>
 <div class="row l3"><span class="t">5.4 章节标题：字号门槛是量出来的</span><span class="p">13</span></div>
 <div class="row l3"><span class="t">5.5 图文互链：正文的「Figure 9」与图注卡片之间</span><span class="p">14</span></div>
-<div class="row l3"><span class="t">5.6 作者与机构：只认版面，认不出就留空</span><span class="p">15</span></div>
+<div class="row l3"><span class="t">5.6 作者与机构：只认版面，认不出就留空</span><span class="p">14</span></div>
 <div class="row l3"><span class="t">5.7 公式：只认作者写了编号的那些</span><span class="p">16</span></div>
-<div class="row l3"><span class="t">5.8 CSV → 图：图注里的每个数字都要能核验</span><span class="p">18</span></div>
+<div class="row l3"><span class="t">5.8 CSV → 图：图注里的每个数字都要能核验</span><span class="p">17</span></div>
 <div class="row l3"><span class="t">5.9 架构拓扑图：模型只出结构，脚本由结构渲染</span><span class="p">18</span></div>
-<div class="row l3"><span class="t">5.10 代码复现：正文里的 GitHub 仓库链接</span><span class="p">18</span></div>
+<div class="row l3"><span class="t">5.10 代码复现：仓库链接与离线复现画像</span><span class="p">18</span></div>
 <div class="row"><span class="t">6. 关键技术四：Agent 编排</span><span class="p">19</span></div>
 <div class="row l3"><span class="t">6.1 结构</span><span class="p">19</span></div>
 <div class="row l3"><span class="t">6.2 为什么不用框架</span><span class="p">20</span></div>
 <div class="row"><span class="t">7. 关键技术五：版本感知与引用图谱</span><span class="p">20</span></div>
 <div class="row l3"><span class="t">7.1 版本判定靠标定，不靠直觉</span><span class="p">20</span></div>
 <div class="row l3"><span class="t">7.2 引用识别与 PageRank</span><span class="p">21</span></div>
-<div class="row l3"><span class="t">7.3 引用含金量：库外的被引次数</span><span class="p">21</span></div>
+<div class="row l3"><span class="t">7.3 引用含金量：库外的被引次数</span><span class="p">22</span></div>
 <div class="row l3"><span class="t">7.4 arXiv 定期追踪：记录已见内容才构成追踪</span><span class="p">22</span></div>
-<div class="row l3"><span class="t">7.5 推荐排序：相关性为主，口味只加一成</span><span class="p">23</span></div>
+<div class="row l3"><span class="t">7.5 推荐排序：相关性为主，口味只加一成</span><span class="p">24</span></div>
 <div class="row"><span class="t">8. 测试与部署</span><span class="p">25</span></div>
 <div class="row l3"><span class="t">8.1 测试与质量</span><span class="p">25</span></div>
 <div class="row l3"><span class="t">8.2 降级策略</span><span class="p">25</span></div>
@@ -71,11 +72,11 @@
 <div class="row l3"><span class="t">8.3 部署（2026-12-20 腾讯云轻量实测）</span><span class="p">26</span></div>
 <div class="row"><span class="t">9. 评测汇总</span><span class="p">27</span></div>
 <div class="row"><span class="t">10. 可复现</span><span class="p">28</span></div>
-<div class="row"><span class="t">11. 创新点说明</span><span class="p">28</span></div>
-<div class="row l3"><span class="t">11.1 技术创新点</span><span class="p">28</span></div>
+<div class="row"><span class="t">11. 创新点说明</span><span class="p">29</span></div>
+<div class="row l3"><span class="t">11.1 技术创新点</span><span class="p">29</span></div>
 <div class="row l3"><span class="t">11.2 应用创新点</span><span class="p">29</span></div>
 <div class="row"><span class="t">12. 总结与展望</span><span class="p">29</span></div>
-<div class="row"><span class="t">附录 A：主要接口</span><span class="p">29</span></div>
+<div class="row"><span class="t">附录 A：主要接口</span><span class="p">30</span></div>
 <div class="row"><span class="t">附录 B：目录结构（节选）</span><span class="p">30</span></div>
 </div>
 
@@ -298,6 +299,11 @@ AI 在这个项目里出现两次，性质完全不同：**开发期**是写代�
    单测覆盖跨页、同页框外、部分忽略三种情形（`tests/test_citation_evidence.py`）。
    引文还要过一道**字符级复核**：词元级命中后再比字符相似度，低于 0.95 的整条不采信 ——
    模型把 `R^d` 写成 `Rd`、连字符去掉时，词元流一样、字面不一样（E-067）。
+   此外引文必须包含原文里的数学符号（非 ASCII 数学字母 α/β/μ、`× ≤ ≥ ∞ − ±` 等运算符、上标 `^`），
+   缺失时整条不采信并写入 reason；`TextIndex` 的锚点回显也会保留这些纯符号词（E-073）。
+   ASCII `=`/`+` 有意不纳入：模型常把 `N = 6` 抄成 `N 6`，纳入会误杀正常问答。
+   数量型问题另有定向补表：头条证据引用 `Table N` 且同页存在表题块时，`augment_table_evidence`
+   最多补 2 块插在头条之后（52 题离线回放仅影响 3 题、总 token 约 +1%，E-078）。
 4. 输出必须是指定 JSON：`{"claims": [{"text": ..., "quotes": [...]}]}`，解析失败即视为无结论。
 
 **校验侧的三级匹配**（`app/guardrails/citation.py`）：
@@ -339,6 +345,8 @@ AI 在这个项目里出现两次，性质完全不同：**开发期**是写代�
 守卫验证的是**引文真实存在**，不是**引文支撑结论**。模型仍可能引用一段真实但无关的原文
 来"支撑"一个错误结论。当前的对策是把它限制在"本轮证据块内引用"，失败的代价由
 `weak` 状态与人工确认承担。**这是我们明确没解决的问题**，已记入 §11 的展望。
+轻量相关性约束做过两种尝试（ASCII 实体覆盖、数字一致性）都以大量误杀告终（E-073），
+默认路径只增加提示词约束：每条结论必须直接回答所问对象，证据不足以回答时输出空 claims。
 
 ### 3.4 编号是给人看的指针，不是证据的身份
 
@@ -500,6 +508,30 @@ LaTeX、代码、`[n]` 标号、数字与缩写原样保留；没 key、超时�
 
 **要诚实的一点**：耗时没有改善。780 块的 BM25 本来就只要 1 毫秒左右，粗筛不会让它更快
 （首次调用还要建章节索引，约 20 毫秒）。这个改动的收益是候选范围与结构，说成性能优化是不成立的（E-062）。
+
+多跳点名章节的证据选择做了两处修正（E-074）：章节解析兼容切块器的「父标题 › 12.9 小节」与 `Chapter N ›` 前缀，
+按章取块从旧解析的第 7 章 4 块恢复到 23 块（780 块中 180 块是带父标题形态）；点名多章时先在章节集合内统一 RRF，
+只给没有命中的章节补该章首位块，不再按章均分后截断丢掉全局最相关块。带章号 11 题本地端到端 11/11，
+部署后线上单轮 10/11。随后逐题核对 11 道题的题号与教材目录，修正两处题面错配（题 3 的第 11 章实为残差网络，
+改为残差跳跃连接与自注意力信息传递路径的对比；题 10 的「哪两类梯度问题」改为批归一化稳定前向传播与参数初始化方差的关系），
+判分器收紧为组内 `|` OR、组间 AND。修正后线上单轮 11/11、3 轮 11/11/11（E-079）。
+
+### 4.7 融合打分的对照（负结果）
+
+词法通道与向量通道各自排序后，再用 RRF 或加权融合合并，在 18 题检索集上做了对照
+（冻结检索式，单篇 Transformer v7 的 28 块；记录见 E-071）：
+
+| 配置 | Hit@1 | Hit@3 | 平均耗时 |
+|---|---|---|---|
+| BM25 基线（当前默认） | **16/18** | 18/18 | 0.21 ms/题 |
+| Dense 单路 | 12/18 | 16/18 | 约 20 ms/题 |
+| RRF(k=60) 等权 | 13/18 | 17/18 | 20.4 ms/题 |
+| RRF(k=60) 词法 0.7 / 向量 0.3 | 15/18 | 18/18 | 19.8 ms/题 |
+| 加权 rank 0.7/0.3 | 16/18 | 18/18 | 21.5 ms/题 |
+
+最好的一组与基线持平（逐题名次一致），但每题多花约 20 ms，进程 RSS 从约 151 MB 升到约 1.09 GB。
+没有配置达到预注册门槛（Hit@1 至少多对 2 题且 Hit@3 不降），默认路径保持纯词法，
+融合实现保留在 `app/retrieval/fusion.py` 供复现实验。样本量 18 题、单一论文，这是局限。
 
 ---
 
@@ -841,33 +873,41 @@ label 过长截断。丢掉一条边不会让图变成谎言，画一条指向�
 布局按最长路径分层，同一层的节点落在同一列 —— 否则十来个节点的图会糊成一团。
 7 条测试钉住还原与校验（`tests/test_topology.py`），其中三条专门喂坏结构：悬空边、自环、超限节点。
 
-### 5.10 代码复现：正文里的 GitHub 仓库链接
+### 5.10 代码复现：仓库链接与离线复现画像
 
-这一层从正文块里抽取公开代码仓库，口径与推荐器的 `extract_code_url` 一致：只认
-`github.com/owner/repo` 这一种形态，`issues` / `blob` 等子页面收敛到仓库根，并过滤
-`features` / `topics` 等功能页（`app/reproducibility.py`）。三条约束：
+这一层从正文块里抽取公开代码仓库链接，并在同一模块（`app/reproducibility.py`）扩展出离线复现画像：数据集 / 资源链接与代码、数据可用性声明。三条约束：
 
-1. **先排除参考文献块**（复用 `rag/evidence.py` 的 `is_reference_list`）：引文里的链接属于
-   被引论文，不计入这篇论文的代码；
+1. **先排除参考文献块**（复用 `rag/evidence.py` 的 `is_reference_list`）：引文里的链接与声明属于被引论文，不计入这篇论文；
 2. **只读已经切好的块**，不额外回版面解析，20 篇文献全量抽取只是几十次正则；
-3. **不联网校验**：评审环境可能没有外网，展示代码仓库线索不依赖外部请求。
+3. **不联网校验**：评审环境可能没有外网，展示复现线索不依赖外部请求。
 
-每条结果带 `url`、`context`（链接前后各 70 字的原文片段，最多 160 字）、`section` 与
-`page`；同一篇按 URL 不区分大小写去重，最多保留 6 个仓库。`Paper.code_links` 懒抽取并缓存，
-`/api/papers` 每篇返回 `code_links`；2026-12-20 线上实测 20 篇中 13 篇非空。
+**代码仓库链接（`code_links`，旧字段保持不变）**：口径与推荐器的 `extract_code_url` 一致，只认 `github.com/owner/repo` 这一种形态，`issues` / `blob` 等子页面收敛到仓库根，并过滤 `features` / `topics` 等功能页。每条结果带 `url`、`context`（链接前后各 70 字的原文片段，最多 160 字）、`section`、`page` 与 `kind`（`author`=作者公开代码、`third_party`=第三方基线或依赖、`unknown`=无法从上下文判断）；归属按本地上下文措辞判定，否定 / 第三方措辞优先于作者措辞。同一篇按 URL 不区分大小写去重，最多保留 6 个仓库。
 
-界面与接口的落点：文献库给检出仓库的论文标「有代码」徽标，工具栏「仅有代码」按钮只保留
-这批文献；阅读器在摘要下方增加「代码仓库」一行，悬停显示 `context`；版本对比页给出
-「代码复现」块，按新增 / 移除 / 两版相同列出，两版均为空时显示「两版正文均未检出
-GitHub 仓库链接」。`/api/papers/{id}/compare/{other}` 的 `old` / `new` 各自带 `code_links`；
-Agent 的 `get_paper` / `list_papers` 返回 `code_links`，`compare_versions` 返回 `code_repos`
-（`old` / `new` / `added` / `removed`），并新增只读工具 `find_code_repo`（§6.1）。
+**数据集与资源链接（`reproducibility.datasets`）**：只认明确域名与路径形态，包括 `huggingface.co/datasets/...`（数据集）、`huggingface.co/<owner>/<model>`（模型卡）、`huggingface.co/spaces/...`、`zenodo.org/record(s)/<id>` 与 `doi.org/10.5281/zenodo.<id>`、`kaggle.com/datasets/...`、`paperswithcode.com/...`、`osf.io/...`、`figshare.com/...`、`data.mendeley.com/datasets/...`、`codeocean.com/capsule/...`、`modelscope.cn/(datasets|models)/...`。URL 统一规范为 `https://`、去掉 `www.`、查询串、锚点、尾部标点与尾部斜杠；子页面收敛到资源根；按规范化 URL 不区分大小写去重，按出现顺序最多保留 6 条。每条带 `url`、`kind`（`dataset` / `model` / `resource`）、`context`、`section`、`page`。`huggingface.co/docs/...` 等文档页与无法识别的路径直接丢弃。
 
-**局限**：只认 `github.com`；正文中出现的仓库地址全部列出，未区分作者自有仓库与第三方仓库
-（致谢或对比实验中提到的他人实现也会被列出）；不联网核验仓库是否存在或可访问；每篇最多
-6 条，超出部分截断。推荐器 `extract_code_url` 只取摘要与 comment 里的第一条链接，与本模块
-的全文块抽取相互独立，仅识别口径一致。
+**复现声明句子（`reproducibility.statements`）**：按句子切分正文块，抽取包含代码 / 数据可用性措辞的句子。英文规则覆盖 `code (is|are|will be) (publicly )?(available|released)`、`source code ... available/open-sourced`、`data (is|are|will be) available`、`we (will) release`、`we make ... available`；中文规则覆盖「代码已开源」「数据已公开」「我们将开源代码」等。命中规则决定 `kind`：`code`、`data`，仅命中 `we release` 且句中没有代码 / 数据词时记为 `unknown`。同一句按小写去重，按出现顺序最多保留 6 条，单句超过 240 字符时截断并加 `…`。稀缺语境（`very little labeled data is available`）、否定语境与明显泛述（`data is available from many different sources`、`available en masse`）予以过滤。
 
+**接口字段**：`Paper.code_links` 与 `PaperOut.code_links` 保持原结构；`PaperOut` 新增 `reproducibility: {datasets: [...], statements: [...]}`，两个列表默认空数组，旧响应缺少该字段时按空列表校验。新字段随所有返回 `PaperOut` 的接口输出（文献列表、详情、上传、版本对比等）；`deps.paper_out` 调用 `reproducibility_profile(paper)`，按 `(paper.id, len(chunks))` 在模块级字典缓存，首次抽取后复用结果。
+
+**20 篇文献实测（2026-12-20，本地文献库）**：
+
+| 项目 | 合计 | 非空篇数 | 分类分布 |
+|---|---|---|---|
+| `code_links` | 18 | 13 | author 5 / third_party 4 / unknown 9 |
+| `reproducibility.datasets` | 1 | 1 | resource 1（`paperswithcode.com/sota/...`，Understanding Deep Learning 第 195 页） |
+| `reproducibility.statements` | 15 | 10 | code 9 / data 2 / unknown 4 |
+
+逐篇样例（节选）：
+
+- vLLM（`55b3b324d779`，p1，code）：`vLLM’s source code is publicly available at https://github.com/vllm-project/vllm.`
+- T5（`ad07e47cedf4`，p1/p3/p24/p42，code 3 + data 1）：`we release our code, data sets, and pre-trained models.` / `We release all of the C4 data set variants...`
+- GPT-3（`97fd272f1fdf`，p21/p33，data 1 + unknown 1）：`We will release the synthetic datasets...` / `We will release a collection of 500 uncurated unconditional samples...`
+- Llama 2（`1df284ce95f7`，p4/p35，unknown 1 + code 1）：`We release variants of this model...` / `These code samples are available here: https://github.com/facebookresearch/llama.`
+- Longformer（`053756b54e2d`，p9，unknown）：`we release two model sizes, LED-base and LED-large...`
+
+**局限**：代码仓库只认 `github.com`；数据 / 资源链接只认上述明确域名与路径，正文中跨行折断的 URL 漏检；声明句子只做字面正则匹配，`we release` 措辞可能把发布模型规模的句子标为 `unknown`，被动语态与跨块的句子漏检；不联网核验数据集或链接是否真实存在、可访问或属于论文自身数据，也不判断声明最终是否兑现，不复核数据集与论文任务的相关性；每类上限 6 条，声明单句截断到 240 字符，超出部分丢弃；`kind` 归属依赖上下文措辞与域名路径，存在误判可能；画像缓存只保存在进程内存，重启后首次访问重新计算。GitHub 仓库可达性由按需端点 `GET /api/papers/{id}/code-status` 单独核验：只查该论文的 GitHub 链接，超时 4 秒、并发 4、进程内缓存（成功 1 小时 / 失败 5 分钟），返回 `ok / not_found / rate_limited / unreachable / unknown` 与 star、最近推送、归档状态，离线或限流时降级为状态标签，不阻塞页面。2026-12-20 线上对 vLLM 仓库实测 `ok`（stars 99184，pushed_at 2026-12-20），本机匿名 urllib 实测遇到 `rate_limited`（403），降级路径可见（E-077）。
+
+界面与接口的落点：文献库给检出仓库的论文标「有代码」徽标，工具栏「仅有代码」按钮只保留这批文献；阅读器在摘要下方增加「代码仓库」一行（chips 带作者代码 / 第三方归属前缀、核验按钮与状态），并展示 `reproducibility` 的数据集链接与声明原文（默认 3 条可展开）；版本对比页给出「代码复现」块，按新增 / 移除 / 两版相同列出，两版均为空时显示「两版正文均未检出 GitHub 仓库链接」，并对比两版数据集与声明差异。`/api/papers/{id}/compare/{other}` 的 `old` / `new` 各自带 `code_links`；Agent 的 `get_paper` / `list_papers` 返回 `code_links`，`compare_versions` 返回 `code_repos`（`old` / `new` / `added` / `removed`），并新增只读工具 `find_code_repo`（§6.1）。推荐器 `extract_code_url` 只取摘要与 comment 里的第一条链接，与本模块的全文块抽取相互独立，仅识别口径一致。
 ## 6. 关键技术四：Agent 编排
 
 ### 6.1 结构
@@ -887,6 +927,9 @@ Agent 的 `get_paper` / `list_papers` 返回 `code_links`，`compare_versions` �
   自动归组（实测模型不会主动标注），并发上限 4；结果顺序与轨迹编号仍按计划顺序；
 - **原生工具调用**：默认用模型原生的 `tools` 参数（收尾也做成工具），两条协议共用同一套
   参数校验；网关不支持时自动回退提示词协议，`AGENT_NATIVE_TOOLS=0` 可显式回到老协议；
+- **输出兜底**：原生工具调用没有 `tool_calls` 却把协议 JSON 或 DeepSeek 工具标记（`DSML` / `tool▁`）
+  写进正文时，清理开头 envelope / 标记；只剩这些内容则回退提示词协议重试一次，
+  最终为空时退回工具观测摘要并记 notes（E-076）；
 - **证据契约**：任务里出现「依据 / 原文 / 证据」时，服务端要求收尾必须带可解析的证据块；
   模型空手时提醒一次，仍空手则由服务端补一次库内检索取证，这一步照常出现在轨迹里；
 - 每一步的执行轨迹（工具名、参数、耗时、返回摘要）都渲染在界面上 —— 编排过程可见。
@@ -955,6 +998,13 @@ LangGraph 这类框架提供的核心价值是状态机与时序控制。本系�
 ![引用图谱](img/fig10-graph.png)
 
 *图 12　库内引用图谱：蓝点可点开，绿点是库外高频文献，箭头指向被引方。右栏是 PageRank 排名（只算库内论文之间的引用 —— 库外文献没有出边，算进来会整排霸榜）。下方的「图谱解读」是按引用结构直接读出的事实，不经大模型：谁被引最多、谁是源头、谁是最新下游。*
+
+图谱布局（`app/citegraph.py`）为确定性环布局 + 标签碰撞松弛：环容量按节点数动态扩容（基础 45 位），
+在环位置上按前端相同规则估算标签矩形并做 150 轮固定顺序推离（位移上限 6%，无随机数），只输出原有 `x/y` 坐标。
+本地 43 节点 / 173 边图谱上估算标签重叠 34 → 0、标签压节点 50 → 0、节点重合 21 → 0，被前端隐藏标签 17 → 0（E-075）。
+后端局限是标签宽按字符数 × 6.1px 估算。前端 `renderGraph` 随后改为 canvas 实测字宽 + 精确外框，
+按重要度顺序尝试候选位置，冲突则隐藏标签（`title` 与表格视图仍可看全名）；1440 下 43 节点实测 40 个标签可见、
+3 个隐藏，标签互压、压节点、越界均为 0，390px 同样无互压（E-081）。
 
 四个被数据打回的直觉（E-006）：附录里的 References 会一起被解析（BERT 65 条、GPT-4 194 条）；
 "句点 + 空格"切条目会把两条吞成一条；年份取第一个四位数会把 arXiv 号当出版年；
@@ -1088,12 +1138,12 @@ PageRank 量的是**库里**谁被引得多，回答"我的文献里哪篇是奠
 
 | 项 | 数值 |
 |---|---|
-| 自动化测试 | **668 项通过**（`cd apps/api && uv run pytest -q`，2026-12-20 本地实测，含 `pdf/` 17 份演示论文）；干净克隆缺少 `pdf/` 时为 324 passed / 344 skipped |
+| 自动化测试 | **821 项通过**（`cd apps/api && uv run pytest -q`，2026-12-20 本地实测，含 `pdf/` 17 份演示论文）；干净克隆缺少 `pdf/` 时为 453 passed / 368 skipped |
 | 键盘可达 | 导航、文献库每行、参考文献行、PageRank 榜都 Tab 得到，Enter／空格激活；实测按 Enter 从 `p.1` 跳到 `p.3`（E-033） |
 | 运行时依赖 | 8 个 |
 | 启动 | `./scripts/dev.sh`（Windows 用 `.\scripts\dev.ps1`），唯一前置是 `uv` |
 | 静态检查 | Ruff（`select = E4/E7/E9/F/I`，`line-length = 100`），与测试一起在 CI 运行 |
-| CI | `.github/workflows/ci.yml`：每次 push / pull request 运行 `ruff check app tests` 与 `pytest -q`；干净克隆缺少 `pdf/` 时为 324 passed / 344 skipped |
+| CI | `.github/workflows/ci.yml`：每次 push / pull request 运行 `ruff check app tests` 与 `pytest -q`；测试前用 `scripts/fetch_demo_pdfs.py` 抓取 15 份有 arXiv 链接与 sha256 的论文（失败不阻断），下载成功时预计约 740 passed / 73 skipped，干净克隆缺少 `pdf/` 时为 453 passed / 368 skipped（E-080） |
 | 线上冒烟 | `bash scripts/smoke_remote.sh`：5 项（`/api/health`、`/api/papers` 的 `code_links`、`/api/agent/tools` 含 `find_code_repo`、首页关键字、KaTeX 静态资源） |
 | 官方用例导入 | `python scripts/load_testcases.py` 逐份上传四份用例并调用 `scripts/check_testcases.py` 核对；`--dry-run` 只列文件 |
 | 部署 | Docker Compose，步骤见 `docs/DEPLOY.md`；当前线上为腾讯云轻量 2C4G，宿主机 80 映射容器 8017 |
@@ -1155,6 +1205,10 @@ Retry-After: 2
 `docs/DEPLOY.md`。2026-12-20 首次构建约 33 分钟，镜像 1.58 GB；容器重启到 healthy 约 24 秒；
 容器内存约 890 MB / 3.6 GB。部署后运行 `bash scripts/smoke_remote.sh` 做 5 项冒烟检查。
 
+启动与索引缓存：切块结果落盘为 `data/papers/<id>.chunks.json`（校验 PDF 全文 sha256、缓存版本与逐字段类型，损坏或版本不符时自动回退重算，原子写）。本地 20 篇实测：禁用缓存每次全新解析约 73.9 秒，缓存未命中冷写 49.2 秒，**热启动约 1.0 秒**；线上容器重启后 `/api/health` 在 4.56 秒内返回 200（E-072）。
+
+官方 `pdf/` 目录自动加载：compose 只读挂载 `./pdf:/app/pdf:ro`，启动后由后台线程按内容哈希灌入，`/api/health` 的 `autoload` 字段给出 total/new/existing/failed 状态；进入 lifespan 耗时 0.047 秒、健康检查立即返回，2 篇测试 PDF 1.26 秒灌完（E-072）。公式模型层改用 BuildKit 缓存挂载，2026-12-20 在腾讯云重建验证通过。
+
 2026-11-07 首次真机部署连撞五个坑，全部已修进仓库（E-020）：
 
 1. `tar --exclude='.env.*'` 把 `.env.example` 一起排除了；
@@ -1190,7 +1244,22 @@ Retry-After: 2
 | 表格还原 | 行×列正确归属 | GPT-3 Table 2.1 → 11 行；Transformer Table 2 → 11 行 |
 | 公式块 | 编号 + 页码 + 可裁的包围盒 | 七份样本 14 个；BERT / GPT-3 / GPT-4 是"本来就没有"，扫描件提不出（E-041） |
 | 解析耗时 | 首解析 / 命中缓存 | 3.2 s（15 页）/ 0.00 s；10.6 s（75 页前 40 页） |
-| 工程 | 测试 | 668 项全通过（干净 clone 缺演示 PDF 时 324 passed / 344 skipped；`ruff check` 与 CI 同步运行） |
+| 启动索引缓存 | 冷启动 / 热启动（本地 20 篇） | 49.2 s / **约 1.0 s**（无缓存每次全新解析 73.9 s；线上容器重启 4.56 s 到健康，E-072） |
+| 混合检索融合 | 18 题 Hit@1 | 所有融合配置均未超过 BM25 基线 16/18，未接入默认路径（E-071） |
+| 复现画像 | 20 篇数据集链接 / 声明句子 | 1 条 / 15 条（10 篇；2026-12-20 本地实测） |
+| 评测扩容 | QA 52 题 / Agent 12 任务 / 多跳 11 题 | QA 48/52（有效 48/51）、Agent 11/12、多跳 9/11（E-070，单轮，含运行抖动与 1 次瞬时 502） |
+| 多次采样（QA 52 题） | 3 轮通过数 / 均值 | 当前版本 51/51/51（均值 51.0/52 = **98.1%**），极差 0；基线 50/49/48（94.2%）（E-074、E-078） |
+| QA 补表后单轮 | 52 题 + 独立引用核验 | **52/52**，引用 105/105 = 100%，答 31/31、拒 21/21、反向对照 12/12（E-078） |
+| Q47 / Q37 复测 | 当前版本 | Q47 原题 8/8 通过、α 诊断 2/2 保留符号；Q37 由基线 0/3 变为 5/5 拒绝（E-078） |
+| 数量型问题补表 | 52 题离线回放 | 仅影响 #5/#9/#11，合计 +888 token（约 +1%）；全局 k=8/10 的方案被否（token +31.9% / +64.7%）（E-078） |
+| 多次采样（Agent 12 任务） | 3 轮通过数 / 均值 | 10、11、10；均值 10.33/12（86.1%），不稳定 2 题、始终失败 1 题（E-074） |
+| 多跳（带章号 11 题） | 线上 3 轮 | 修正题面错配后 **11/11/11**；此前旧题 3 属于题面错配下的误判通过（E-074、E-079） |
+| 前端标签避让 | 43 节点 1440px 实测 | 40 个标签可见、3 个隐藏，互压/压节点/越界均为 0；390px 无互压（E-081） |
+| 引用数学符号复核 | 漏 α 的引文 | 旧逻辑自报 exact → 现判 unsupported 并写 reason；102 条旧锚点仅 Q47 命中缺失（E-073） |
+| 仓库可达性核验 | 线上 vLLM 仓库 | `ok`，stars 99184，pushed_at 2026-12-20；本机 urllib 限流时降级 `rate_limited`（E-077） |
+| 图谱标签避让 | 43 节点估算 | 标签重叠 34 → 0，节点重合 21 → 0，隐藏标签 17 → 0（E-075） |
+| 工程 | 测试 | 821 项全通过（干净 clone 缺演示 PDF 时 453 passed / 368 skipped；`ruff check` 与 CI 同步运行） |
+| 工程 | 演示 PDF 获取 | `scripts/fetch_demo_pdfs.py` 解析 PAPER-SOURCES 取 15 份带 sha256 的 arXiv 论文，16 条 mock 测试；扫描件（待确认）与教材（GitHub release）仍需手动放入（E-080） |
 | 部署 | 端到端 | 公网问答实测：答"h = 8"，回溯第 5 页，`exact: true`、`similarity: 1.0` |
 | **端到端（24 题人工标注）** | **引用准确率 / 拒答正确率** | **52/52 = 100% / 9/9 = 100%**（2026-11-11 从干净 clone 复跑，E-036；11-07 首次为 53/53，差的一条来自库里多了一篇 GLU 论文） |
 | 规模（7 → 13 篇） | 同一套题单的稳定性 | 引用 53/53、拒答 9/9 不变，中位 1851 → 2005 ms（E-026） |
@@ -1212,9 +1281,11 @@ Retry-After: 2
 
 # 2. 导入几篇文献（幂等，可反复执行）
 uv run python scripts/seed_demo.py
+#   干净克隆缺演示 PDF 时，先获取 15 份有官方哈希的 arXiv 论文（扫描件与教材仍需手动放入）
+uv run python scripts/fetch_demo_pdfs.py --dry-run
 
 # 3. 运行测试与静态检查（与 CI 一致，见 .github/workflows/ci.yml）
-cd apps/api && uv run --frozen pytest -q   # 本地含 pdf/：668 passed
+cd apps/api && uv run --frozen pytest -q   # 本地含 pdf/：821 passed
 uvx --from ruff==0.17.8 ruff check app tests
 cd ../..
 
@@ -1232,6 +1303,15 @@ apps/api/.venv/Scripts/python.exe scripts/eval_review_dedupe.py   # Linux/macOS 
 uv run python scripts/load_testcases.py
 uv run python scripts/check_testcases.py
 
+# 7.1 全量评测（检索、QA、Agent、多跳、综述，一条命令）
+apps/api/.venv/Scripts/python.exe scripts/run_evals.py --server http://43.142.244.119
+
+# 7.2 混合检索融合对照（本地 18 题）
+apps/api/.venv/Scripts/python.exe scripts/eval_fusion.py
+
+# 7.3 多轮重复采样（默认 3 轮；可 --types qa,agent,multihop 选择）
+apps/api/.venv/Scripts/python.exe scripts/eval_repeat.py --rounds 3
+
 # 8. 线上冒烟（默认 http://43.142.244.119，可传入其他地址）
 bash scripts/smoke_remote.sh
 
@@ -1239,7 +1319,7 @@ bash scripts/smoke_remote.sh
 ```
 
 CI（`.github/workflows/ci.yml`）在每次 push 与 pull request 上运行 ruff 与 pytest；
-干净克隆缺少 `pdf/` 时，依赖演示 PDF 的用例自动跳过，实测 324 passed / 344 skipped。
+干净克隆缺少 `pdf/` 时，依赖演示 PDF 的用例自动跳过，实测 453 passed / 368 skipped。
 
 ---
 
@@ -1274,7 +1354,7 @@ CI（`.github/workflows/ci.yml`）在每次 push 与 pull request 上运行 ruff
 
 **总结。** 这个系统做到的事可以用三个数字概括：24 题人工标注上，引用准确率
 **52/52**、拒答正确率 **9/9**，而同一个核验器把 **12/12** 条故意改坏的引用全部拦下。
-工程上，`668` 项测试全绿，一条 `./scripts/dev.sh` 从零启动，按 `docs/DEPLOY.md` 部署到
+工程上，`821` 项测试全绿，一条 `./scripts/dev.sh` 从零启动，按 `docs/DEPLOY.md` 部署到
 2C4G 的腾讯云轻量服务器。
 
 **展望。**

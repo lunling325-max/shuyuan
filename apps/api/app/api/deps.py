@@ -20,7 +20,16 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from app.api.registry import Paper, PaperNotFound, PaperRegistry, order_versions
-from app.api.schemas import AnchorOut, CodeLinkOut, EvidenceOut, PaperOut
+from app.api.schemas import (
+    AnchorOut,
+    CodeLinkOut,
+    DataLinkOut,
+    EvidenceOut,
+    PaperOut,
+    ReproducibilityOut,
+    ReproStatementOut,
+)
+from app.reproducibility import reproducibility_profile
 from app.retrieval.bm25 import Hit
 from app.versioning import Relation
 
@@ -57,6 +66,7 @@ def recommend_version(new: Paper, old: Paper) -> tuple[str, str]:
 
 
 def paper_out(p: Paper, dup: tuple[Paper, Relation] | None = None) -> PaperOut:
+    profile = reproducibility_profile(p)
     out = PaperOut(
         id=p.id,
         filename=p.filename,
@@ -79,6 +89,21 @@ def paper_out(p: Paper, dup: tuple[Paper, Relation] | None = None) -> PaperOut:
             )
             for c in getattr(p, "code_links", [])
         ],
+        reproducibility=ReproducibilityOut(
+            datasets=[
+                DataLinkOut(
+                    url=d.url, kind=d.kind, context=d.context,
+                    section=d.section, page=d.page,
+                )
+                for d in profile.datasets
+            ],
+            statements=[
+                ReproStatementOut(
+                    text=s.text, kind=s.kind, section=s.section, page=s.page,
+                )
+                for s in profile.statements
+            ],
+        ),
     )
     if dup is not None:
         other, relation = dup

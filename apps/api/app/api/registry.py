@@ -25,6 +25,11 @@ from pathlib import Path
 
 import pymupdf
 
+from app.parsing.chunk_cache import (
+    CACHE_SUFFIX,
+    load_cached_chunks,
+    save_cached_chunks,
+)
 from app.parsing.chunker import Chunk, chunk_pdf
 from app.parsing.layout import STAMP, line_of, page_lines
 from app.parsing.text_index import TextIndex
@@ -85,6 +90,22 @@ def _chunk(path: Path) -> list[Chunk]:
 
     warm(str(path))
     return chunk_pdf(str(path), ocr=_ocr_hook())
+
+
+def _chunks_cached(path: Path) -> list[Chunk]:
+    """优先读磁盘缓存，未命中/缓存失效再切块并写回。
+
+    缓存只是加速手段：读失败、写失败都不影响结果，最坏退化成原来的每次重切。
+    空结果不写缓存 —— 扫描件在 OCR 引擎没装好时会暂时切不出块，
+    把"空"记下来会让装好引擎之后依然永远为空。
+    """
+    cached = load_cached_chunks(path)
+    if cached is not None:
+        return cached
+    chunks = _chunk(path)
+    if chunks:
+        save_cached_chunks(path, chunks)
+    return chunks
 
 
 _ABSTRACT_SECTION = re.compile(r"^(abstract|summary|摘要)", re.IGNORECASE)
@@ -668,12 +689,14 @@ class PaperRegistry:
         解析是在启动时一次性的成本：15 页论文几十毫秒，541 页教材几秒。
         """
         for meta_path in sorted(self.store_dir.glob("*.json")):
+            if meta_path.name.endswith(CACHE_SUFFIX):
+                continue  # 切块缓存不是 sidecar，别把它当元数据去解析
             try:
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
                 pdf_path = self.store_dir / f"{meta['id']}.pdf"
                 if not pdf_path.exists():
                     continue
-                chunks = _chunk(pdf_path)
+                chunks = _chunks_cached(pdf_path)
                 if not chunks:
                     continue
                 filename = meta.get("filename") or pdf_path.name
@@ -745,7 +768,7 @@ class PaperRegistry:
             if pdf_path.stem in self._papers:
                 continue
             try:
-                chunks = _chunk(pdf_path)
+                chunks = _chunks_cached(pdf_path)
                 if not chunks:
                     continue
                 front = _front_matter(pdf_path)
@@ -793,6 +816,7 @@ class PaperRegistry:
                     self._papers[paper_id] = paper
                 raise
         (self.store_dir / f"{paper_id}.json").unlink(missing_ok=True)
+        (self.store_dir / f"{paper_id}{CACHE_SUFFIX}").unlink(missing_ok=True)
         # 图谱缓存的键是文档 id 集合，少一篇自然失配，不用手动清
         return paper
 
@@ -867,7 +891,7 @@ class PaperRegistry:
         if not path.exists():
             path.write_bytes(data)
 
-        chunks = _chunk(path)
+        chunks = _chunks_cached(path)
         pages = self._page_count(path)
         title = self._title(path, filename)
         front = _front_matter(path)
