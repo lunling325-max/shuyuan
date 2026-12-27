@@ -838,7 +838,7 @@ class PaperRegistry:
             return None
         return best
 
-    def graph(self, *, max_external: int = 24):
+    def graph(self, *, max_external: int = 24, snapshot: list[Paper] | None = None):
         """引用图谱（带缓存）。
 
         建图要把每篇的参考文献都抽一遍：五篇样本 0.5 秒，换成几十篇就是好几秒。
@@ -847,7 +847,10 @@ class PaperRegistry:
         """
         from app.citegraph import build_graph
 
-        key = tuple(sorted((p.id, p.arxiv_id) for p in self._papers.values()))
+        # 规划期间可能有上传或删除。缓存键与建图必须取自同一批文献，
+        # Agent 只能看到任务启动时的库，不能混入中途上传的文献。
+        papers = list(self._papers.values()) if snapshot is None else list(snapshot)
+        key = tuple(sorted((p.id, p.arxiv_id) for p in papers))
         cached = self._graph_cache
         if cached is not None and cached[0] == key and cached[1] == max_external:
             return cached[2]
@@ -856,7 +859,7 @@ class PaperRegistry:
             cached = self._graph_cache
             if cached is not None and cached[0] == key and cached[1] == max_external:
                 return cached[2]
-            built = build_graph(list(self._papers.values()), max_external=max_external)
+            built = build_graph(papers, max_external=max_external)
             self._graph_cache = (key, max_external, built)
             return built
 

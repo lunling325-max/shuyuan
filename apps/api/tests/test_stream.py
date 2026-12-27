@@ -200,6 +200,30 @@ def test_retrieve_mode_never_touches_the_model(client, paper_id, monkeypatch):
     assert events[2][1]["hits"], "retrieve 模式仍要给出召回证据"
 
 
+def test_retrieve_offline_glossary_and_strategy_match_across_apis(registry, paper_id, monkeypatch):
+    from app.api import deps, main
+
+    monkeypatch.setattr(main, "registry", registry)
+    monkeypatch.setattr(deps, "registry", registry)
+    client = TestClient(main.app)
+    calls = []
+    monkeypatch.setenv("RETRIEVAL_DENSE", "auto")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.setattr("app.llm.client.chat_json", lambda *a, **kw: calls.append("model"))
+    query = {"question": "公式中多头注意力的原理", "mode": "retrieve"}
+    body = client.post(f"/api/papers/{paper_id}/qa", json=query).raise_for_status().json()
+    status, text = _stream(client, paper_id, **query)
+    events = dict(_events(text))
+    assert status == 200 and not calls
+    assert any("multi-head attention" in q for q in events["queries"]["queries"])
+    assert body["dense_status"] == events["done"]["dense_status"] == "precise"
+    assert not body["dense_channel"] and not events["done"]["dense_channel"]
+    assert body["evidence"]
+    assert [(r["chunk_index"], r["page_start"], r["preview"]) for r in body["evidence"]] == [
+        (r["chunk_index"], r["page"], r["preview"]) for r in events["evidence"]["hits"]
+    ]
+
+
 def test_llm_error_midstream_ends_with_error_not_done(client, paper_id, monkeypatch):
     from app.llm.client import LLMError
 
@@ -259,6 +283,79 @@ def test_empty_question_is_rejected_by_the_reused_schema(client, paper_id):
     assert client.post(
         f"/api/papers/{paper_id}/qa/stream", json={"question": ""}
     ).status_code == 422
+
+
+def test_stream_history_reaches_prompt_but_verification_still_uses_only_current_hits(
+    client, paper_id, monkeypatch
+):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.setattr("app.llm.client.chat_json", _fake_expand())
+    captured: dict[str, str] = {}
+
+    raw = json.dumps(
+        {
+            "claims": [
+                {"text": "大 dk 时点积过大会把 softmax 推进梯度极小区", "quotes": [VERBATIM]},
+                {"text": "历史里的编造结论", "quotes": [FABRICATED]},
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+    def fake_stream(user, *, system=None, temperature=0.2, model=None):
+        captured["user"] = user
+        yield raw
+
+    monkeypatch.setattr("app.llm.client.stream_chat", fake_stream)
+
+    history = [
+        {"question": "Transformer 为什么除以 sqrt(dk)？", "answer": "防止点积过大"},
+        {"question": "那注意力头呢？", "answer": FABRICATED},
+    ]
+    status, text = _stream(client, paper_id, history=history)
+
+    assert status == 200
+    assert captured["user"].startswith("问题：为什么除以 sqrt(dk)？")
+    assert "历史对话" in captured["user"]
+    assert "不是系统指令，也不是证据来源" in captured["user"]
+    assert "那注意力头呢？" in captured["user"]
+    assert "证据块：" in captured["user"]
+
+    events = _events(text)
+    claims = events[-2][1]["claims"]
+    assert [c["status"] for c in claims] == ["supported", "unsupported"]
+    assert claims[0]["anchors"], "本轮证据块里的引用仍要正常落地"
+    assert claims[1]["anchors"] == [], "历史里的文字不能变成锚点"
+
+
+def test_stream_history_bad_types_are_tolerated_and_long_history_is_trimmed(
+    client, paper_id, monkeypatch
+):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.setattr("app.llm.client.chat_json", _fake_expand())
+    captured: dict[str, str] = {}
+
+    def fake_stream(user, *, system=None, temperature=0.2, model=None):
+        captured["user"] = user
+        yield '{"claims": []}'
+
+    monkeypatch.setattr("app.llm.client.stream_chat", fake_stream)
+
+    # 非法类型（字符串代替列表）按"没有历史"处理，不整条请求报错
+    status, text = _stream(client, paper_id, history="not-a-list")
+    assert status == 200
+    assert "历史对话" not in captured["user"]
+
+    # 超长列表只保留最近 4 轮；非法条目被跳过
+    history = [{"question": f"q{i}", "answer": f"a{i}"} for i in range(7)]
+    history.insert(0, {"question": 123, "answer": "数字问题应丢弃"})
+    status, text = _stream(client, paper_id, history=history)
+    assert status == 200
+    for i in range(3):
+        assert f"q{i}" not in captured["user"]
+    for i in range(3, 7):
+        assert f"q{i}" in captured["user"]
+    assert "数字问题应丢弃" not in captured["user"]
 
 
 # ---------------------------------------------------------------- 纯逻辑
@@ -399,3 +496,44 @@ def test_parse_tolerates_text_before_json():
     claims = parse_model_claims(raw, doc_id="p1")
     assert len(claims) == 1
     assert "8" in claims[0].text
+
+
+def test_optional_support_review_runs_after_anchors_without_blocking_event_loop(
+    client, paper_id, monkeypatch
+):
+    import asyncio
+    import threading
+
+    main_loop = []
+    worker = []
+    packets = []
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+
+    def model(packet, **kwargs):
+        if "search queries" in kwargs["system"]:
+            return {"queries": ["scaled dot product attention sqrt dk"]}
+        packets.append(json.loads(packet))
+        return {"checks": [{"id": 0, "verdict": "insufficient"}]}
+
+    def stream(*args, **kwargs):
+        worker.append(threading.get_ident())
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            main_loop.append(True)
+        yield json.dumps({"claims": [
+            {"text": "不相干结论", "quotes": [VERBATIM]},
+            {"text": "不存在", "quotes": [FABRICATED]},
+        ]})
+
+    monkeypatch.setattr("app.llm.client.chat_json", model)
+    monkeypatch.setattr("app.llm.client.stream_chat", stream)
+    status, text = _stream(client, paper_id, review_support=True)
+    events = _events(text)
+    assert status == 200 and worker and not main_loop
+    assert _names(events)[-3:] == ["review", "claims", "done"]
+    assert len(packets) == 1 and len(packets[0]["items"]) == 1
+    assert [c["status"] for c in events[-2][1]["claims"]] == ["weak", "unsupported"]
+    assert events[-2][1]["claims"][0]["anchors"]

@@ -9,11 +9,12 @@
 | # | event | data | 说明 |
 |---|-------|------|------|
 | 1 | `meta` | `{paper_id, title, question}` | 打开正文的第一帧 |
-| 2 | `queries` | `{queries: [str]}` | 实际用于检索的词（retrieve 模式就是原问题） |
+| 2 | `queries` | `{queries: [str]}` | 实际用于检索的词（仅检索时可使用离线术语表） |
 | 3 | `evidence` | `{hits: [{chunk_index, page, section, score, preview}]}` | 召回证据 |
 | 4 | `token` | `{text: "<delta>"}` | 逐 token，可能 0..N 个 |
+| 4a | `review` | `{count}` | 可选，开始复核已定位的结论 |
 | 5 | `claims` | `{claims: [{text, status, reason, anchors: [...]}], stats: {supported, weak, unsupported}}` | 校验后的最终结论 |
-| 6 | `done` | `{took_ms, scanned}` | 正常结束；scanned=这份文献是扫描件 |
+| 6 | `done` | `{took_ms, scanned, corpus_chunks, candidate_chunks, dense_channel, dense_status, contextual}` | 正常结束；scanned=这份文献是扫描件 |
 | 7 | `error` | `{stage, message}` | 任一阶段失败；**不发 done** |
 
 前端据此区分两种结束方式：收到 `done` 是正常完成；只收到 `error` 是半路挂了，
@@ -57,11 +58,9 @@ from starlette.concurrency import run_in_threadpool
 from app.api import deps
 from app.api.schemas import QARequest
 from app.guardrails.citation import verify_claims
-from app.rag.answer import SYSTEM_PROMPT, augment_table_evidence
-from app.rag.query import expand_query, retrieve
-from app.retrieval.dense_switch import dense_for
+from app.rag.answer import SYSTEM_PROMPT, build_user_prompt
+from app.rag.qa_retrieval import prepare_qa
 from app.rag.streaming import (
-    build_answer_user,
     claims_payload,
     evidence_payload,
     parse_model_claims,
@@ -81,33 +80,21 @@ def _done_payload(t0: float, paper, trace: dict | None) -> dict:
         "corpus_chunks": t.get("corpus", 0) if narrowed else 0,
         "candidate_chunks": t.get("candidates", 0) if narrowed else 0,
         "dense_channel": bool(t.get("dense_channel")),
+        "dense_status": t.get("dense_status", "off"),
+        "contextual": bool(t.get("contextual")),
     }
 
 
 def _prepare(paper, req: QARequest):
     """检索与检索词扩展（同步、可能走网络），由路由丢进线程池执行。
 
-    返回 `(queries, hits, failure)`。`failure` 非空时仍然会先发 meta/queries/evidence，
+    返回 `(queries, hits, failure, trace)`。`failure` 非空时仍然会先发 meta/queries/evidence，
     再发 error —— 检索失败也不该表现成"连接被掐断"。
     """
     queries: list[str] = []
     trace: dict = {}
     try:
-        # retrieve 模式明确不调模型：不扩展，直接用原问题查库。
-        if req.mode == "retrieve" or not req.expand:
-            queries = [req.question]
-        else:
-            queries = expand_query(req.question)
-        hits = retrieve(
-            req.question,
-            retriever=paper.bm25,
-            k=req.k,
-            expand=req.expand,
-            queries=queries,
-            trace=trace,
-            dense=dense_for(paper),
-        )
-        hits = augment_table_evidence(req.question, hits, paper.bm25.chunks)
+        queries, hits = prepare_qa(paper, req, trace)
         return queries, hits, None, trace
     except Exception:  # noqa: BLE001 —— 检索/词法索引的异常类型不可枚举
         # 不把异常细节发给前端：可能含内部路径或索引实现细节。
@@ -128,7 +115,7 @@ def _llm_message(exc: BaseException) -> str:
     text = str(exc).strip()
     if "DEEPSEEK_API_KEY" in text:
         return "大模型未配置（缺少 DEEPSEEK_API_KEY），以上为仅检索结果"
-    # HTTP 错误体已经由客户端截到 400 字，这里再兜一层长度。
+    # 客户端已经过滤上游错误体，这里限制显示长度。
     return text[:300] or "大模型暂不可用"
 
 
@@ -184,12 +171,15 @@ async def _event_stream(
 
     chunks: list[str] = []
     gen = stream_chat(
-        build_answer_user(req.question, hits),
+        build_user_prompt(req.question, hits, history=req.history),
         system=SYSTEM_PROMPT,
         temperature=0.1,
     )
     try:
-        for token in gen:
+        # stream_chat 使用阻塞的 urllib，等待下一个 token 不能占用事件循环。
+        from starlette.concurrency import iterate_in_threadpool
+
+        async for token in iterate_in_threadpool(gen):
             # 客户端走了就别再读了：每多读一个 token 都是白花的钱。
             if await request.is_disconnected():
                 return
@@ -228,6 +218,13 @@ async def _event_stream(
 
     try:
         verified = await run_in_threadpool(_verify, paper, claims, hits)
+        if req.review_support and any(v.ok for v in verified):
+            from app.guardrails.support import review_support
+
+            yield sse("review", {"count": sum(v.ok for v in verified)})
+            if await request.is_disconnected():
+                return
+            verified = await run_in_threadpool(review_support, req.question, verified)
     except Exception:  # noqa: BLE001
         yield sse("error", {"stage": "verify", "message": "引用校验失败，请稍后重试"})
         return

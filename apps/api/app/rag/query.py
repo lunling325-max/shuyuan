@@ -55,7 +55,10 @@ def expand_query(question: str, *, llm_call=None) -> list[str]:
         raw = llm_call(
             f"Question: {question}", system=EXPAND_SYSTEM, temperature=0.0
         )
-        queries = [str(q).strip() for q in (raw.get("queries") or []) if str(q).strip()]
+        items = raw.get("queries")
+        queries = list(dict.fromkeys(
+            q.strip()[:180] for q in items[:6] if isinstance(q, str) and q.strip()
+        ))[:3] if isinstance(items, list) else []
     except Exception:  # noqa: BLE001 —— 扩展是增强项，不能变成单点故障
         # 大模型挂了不等于跨语言检索要一起挂：内置术语表是不联网的那条备胎。
         # 纯英文问题表里查不到东西，`expand_offline` 返回空，退回原问题，
@@ -406,7 +409,19 @@ def retrieve(
     rankings: list[list[Hit]] = []
     for q in queries:
         for searcher in searchers:
-            hits = searcher.search(q, k=k)
+            try:
+                hits = searcher.search(q, k=k)
+            except Exception:
+                if searcher is not dense or retriever is None:
+                    raise
+                if trace is not None:
+                    trace["dense_status"] = "failed"
+                # 丢弃部分融合结果，干净地重走词法路径（含长文档章节筛选）。
+                return retrieve(
+                    question, retriever=retriever, k=k, queries=queries, trace=trace,
+                    hint_chapters=hint_chapters, relational=relational, rerank=rerank,
+                    rerank_alpha=rerank_alpha, rerank_terms=rerank_terms,
+                )
             if hits:
                 rankings.append(hits)
     if not rankings:

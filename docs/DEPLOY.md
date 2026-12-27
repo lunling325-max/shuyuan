@@ -18,6 +18,8 @@
 | 登录 | `ssh ubuntu@43.142.244.119`（SSH 公钥绑定，`ubuntu` 免密 sudo） |
 | 部署目录 | `/home/ubuntu/research-agent` |
 
+> **实例到期提醒**：校园套餐实例到期日为 **2027-03-19**。到期前在轻量应用服务器控制台完成续期或释放；到期后实例停止服务。
+
 访问端口选 80：轻量应用服务器防火墙默认放行 22 / 80 / 443，8017 从外部不可达；
 宿主机的 iptables 并没有拦 8017，限制在云侧防火墙。容器默认监听 8017，服务器上多放一个
 `docker-compose.override.yml` 把宿主机 80 映射进去，仓库里的 `docker-compose.yml` 保持 8017 不变：
@@ -64,20 +66,20 @@ sudo systemctl restart docker
 sudo docker pull python:3.11-slim
 ```
 
-## 2. 把代码、数据和模型传上去
+## 2. 上传应用代码与部署文件
 
 在开发机仓库根目录执行（Git Bash）：
 
 ```bash
-tar czf - --exclude=.git --exclude=.claude --exclude=.cache --exclude=pdf \
-    --exclude=build --exclude=prototype --exclude='完整作品文件链接' \
-    --exclude='国赛要求.md' --exclude='参考.md' --exclude='AI大模型创新应用挑战赛.md' \
-    --exclude=__pycache__ --exclude=.pytest_cache --exclude=.venv --exclude=node_modules . \
+tar czf - --exclude=__pycache__ --exclude=.pytest_cache --exclude=node_modules \
+    Dockerfile docker-compose.yml .dockerignore .env.example scripts \
+    apps/api/pyproject.toml apps/api/uv.lock apps/api/app apps/web \
   | ssh ubuntu@43.142.244.119 "mkdir -p /home/ubuntu/research-agent && tar xzf - -C /home/ubuntu/research-agent"
 ```
 
-传完约 327 MB：代码、`data/`（20 篇文献与缓存，约 71 MB）、`models/`（约 240 MB）、`.env`。
-`.env` 里有密钥，只放服务器和本地，不进仓库。
+上面的传输保留服务器已有的 `.env`、`data/`、`models/` 和端口覆盖配置。新服务器在第 4 步单独配置密钥，首次启动后按第 6 步导入资料，或按第 7.3 节恢复备份。容器构建会下载公式识别模型。
+
+可选的向量检索需要在服务器上准备 `models/bge-small-en-v1.5/`。取消 `docker-compose.yml` 中该子目录的只读挂载注释，保留镜像内 `/app/models/mfr`。在 `.env` 中设置 `RETRIEVAL_DENSE=auto` 或 `1` 后重建容器。默认值 `0` 使用 BM25。
 
 ## 3. 加 2 GB swap（4 GiB 内存也建议加）
 
@@ -93,7 +95,10 @@ free -h
 ## 4. `.env`：密钥只放这里，别写进 Dockerfile
 
 ```bash
-cp .env.example .env
+cd /home/ubuntu/research-agent
+if [ ! -e .env ] && [ ! -L .env ]; then
+  (umask 077 && cp -n .env.example .env)
+fi
 nano .env        # 填 DEEPSEEK_API_KEY=sk-...
 ```
 
@@ -125,16 +130,37 @@ curl -s http://127.0.0.1/api/health        # 确认 "llm_configured": true
 - 不要写进 `Dockerfile`、不要 `COPY` 进镜像：镜像层里的内容对任何能 `docker history` 的人都可见；
 - 密钥来源：`https://platform.deepseek.com` 的 API keys 页面。
 
+### 4.1 可选：GITHUB_TOKEN
+
+阅读器的「核验仓库」按钮调用 `GET /api/papers/{id}/code-status` 查询 GitHub 公开仓库状态。
+该项为可选配置：留空时使用匿名请求，匿名请求限额为每 IP 每小时 60 次，多人同时核验可能收到 403 限流。
+在 `.env` 增加以下一行可提升 GitHub API 限额，读取 `.env` 后需重建容器生效：
+
+```
+# GITHUB_TOKEN=
+```
+
+该令牌由 `app/reproducibility.py` 从环境变量读取，仅用于构造 GitHub API 的 `Authorization` 请求头，
+不写入前端响应与日志。令牌可在 GitHub 账号设置中生成，权限保持只读。
+
 `scripts/deploy_remote.sh` 为旧的阿里云 ECS 实例写成（默认地址与当前线上不同），
 换到这台机器时以本文件的步骤为准。
 
 ## 5. 起服务
 
+以下步骤适用于 Linux 宿主机与 Docker Compose v2.24 以上版本。容器内用户的 UID 为 10001。首次启动先创建新的数据目录，避免 Docker 以 root 身份自动创建后容器无法写入。已有数据目录或符号链接会跳过初始化。
+
 ```bash
 cd /home/ubuntu/research-agent
-# 先给数据目录正确的属主：容器内跑 appuser(10001)，./data 属主不对会 PermissionError: '/app/data/papers'
-sudo chown -R 10001:10001 data
+if [ ! -e ./data ] && [ ! -L ./data ]; then
+  sudo install -d -m 0750 -o 10001 -g 10001 ./data
+fi
+```
 
+对已有数据卷先用 `sudo ls -ldn ./data ./data/papers` 核对属主与权限，确认 UID 10001 可读写目录、论文和缓存。按现有授权策略只调整确有需要的路径，保留已有文件的属主。
+
+```bash
+sudo docker compose config --quiet
 sudo docker compose up -d --build
 sudo docker compose ps                 # 等 STATUS 变成 healthy
 curl -s http://127.0.0.1/api/health
@@ -228,14 +254,66 @@ PAPER_TRACKING_SCHEDULER=0
 写在 `.env` 里，然后 `--force-recreate`（`restart` 不重读 env_file）。
 单测里默认关着。
 
+### 7.3 数据备份
+
+`scripts/backup_data.sh` 将 `data/papers` 下的 PDF 与 sidecar 打包为 tar.gz，默认排除可由 PDF
+重新生成的 `*.chunks.json` 切块缓存（加 `--include-cache` 可一并打包）。打包后脚本调用
+`tar -tzf` 校验归档可读，并核对归档内文件数与源目录一致。
+
+本地演练（源目录只读，归档写入指定输出目录）：
+
+```bash
+bash scripts/backup_data.sh --dir data/papers --out /tmp/backup-test
+```
+
+本地默认用法（归档写入仓库 `backups/`，该目录已列入 `.gitignore`）：
+
+```bash
+bash scripts/backup_data.sh
+```
+
+服务器备份：
+
+```bash
+ssh ubuntu@43.142.244.119
+cd /home/ubuntu/research-agent
+sudo bash scripts/backup_data.sh --out /home/ubuntu/backups
+ls -lh /home/ubuntu/backups/
+```
+
+参数：`--dir` 指定数据目录（默认仓库 `data/papers`），`--out` 指定输出目录（默认仓库 `backups/`）。
+默认归档名为 `papers-YYYYMMDD-HHMMSS.tar.gz`，归档内为数据目录下的文件（无顶层目录名）。
+
+恢复前先确认归档来源和内容。下列命令适用于已完成首次启动、`data/papers` 为空的目标实例。以容器用户解压并保留目录原有权限。若已有数据，请先保留原卷，在单独的空实例中恢复和检查。
+
+```bash
+ssh ubuntu@43.142.244.119
+cd /home/ubuntu/research-agent
+(
+  set -euo pipefail
+  archive=/home/ubuntu/backups/papers-YYYYMMDD-HHMMSS.tar.gz
+  sudo tar tzf "$archive" >/dev/null
+  sudo docker compose stop api
+  sudo cat "$archive" | sudo docker compose run --rm -T --no-deps --entrypoint sh api -ec '
+    cd /app/data/papers
+    [ -z "$(ls -A)" ] || { echo "目标目录已有数据，停止恢复" >&2; exit 1; }
+    tar --no-same-owner --no-overwrite-dir --keep-old-files -xzf -
+  '
+  sudo docker compose up -d --force-recreate api
+)
+```
+
+恢复过程出错时服务会保持停止，核对错误并确认数据一致后再启动。恢复完成后等待容器健康，核对 `/api/health` 返回的 `papers`、`pages`、`chunks` 与备份时一致。
+归档范围为 `data/papers`；`data/` 下其余文件（例如 `tracking.json`）需要时另行备份。
+
 ## 8. 已知限制与对策
 
 | 现象 | 原因 | 对策 |
 |---|---|---|
-| 容器一直 `Restarting`，日志是 `PermissionError: '/app/data/papers'` | `./data` 是 bind mount，宿主机属主不是 10001，容器内以 appuser(10001) 运行 | `sudo chown -R 10001:10001 data` 后 `sudo docker compose up -d --force-recreate api`（第 5 步已包含） |
+| 容器一直 `Restarting`，日志是 `PermissionError: '/app/data/papers'` | 绑定目录未给容器用户 UID 10001 所需权限 | 按第 5 步检查当前数据卷权限，确认可读写后执行 `sudo docker compose up -d --force-recreate api` |
 | 上传扫描件返回 422「本机没有可用的 OCR 引擎」 | `python:3.11-slim` 缺 OpenCV 依赖的 `libxcb.so.1` / `libGL.so.1`，`import cv2` 直接 ImportError，被业务层当成没装 OCR | Dockerfile 的 runtime 层已补 `libgl1 libglib2.0-0 libxcb1`；自查：`sudo docker compose exec -T api python -c "import cv2; print(cv2.__version__)"` |
 | 扫描件第一次识别很慢 | RapidOCR 是 CPU 推理，实测单页 13–27 秒 | 演示前先把要用的扫描件跑一遍，结果会落盘缓存，现场秒开 |
-| 向量检索不可用 | 镜像不带 `models/bge-small-en-v1.5`（128 MB，未入库）；即使挂了模型，不设 `RETRIEVAL_DENSE=1` 也不会启用 | 默认走纯词法 BM25；要用就把模型放到 `./models/`、解开 compose 里那行注释，并设 `RETRIEVAL_DENSE=1` |
+| 向量检索不可用 | 模型为可选挂载，且默认关闭。自动模式在索引就绪前只走 BM25 | 核对第 2 步的 BGE 子目录挂载与 `RETRIEVAL_DENSE` 设置。`auto` 在后台建索引，`1` 同步等待 |
 | 首屏 3 秒以上才打开 | 首次访问要加载前端与建索引 | 演示前先访问一次预热 |
 | 「订阅追踪」点「立即抓取」要等十几秒 | 一次性向 arXiv 拉 40 条（约 100 KB），服务器到 arXiv 实测 13 KB/s 上下 | 正常现象：按钮上带秒表，超过 90 秒会放弃并说明原因，订阅不受影响 |
 | 外部访问 8017 超时 | 轻量防火墙只默认放行 22 / 80 / 443 | 走 <http://43.142.244.119/>（80）；或在控制台防火墙添加 TCP 8017 规则 |

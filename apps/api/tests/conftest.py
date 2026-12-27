@@ -12,10 +12,25 @@
 from __future__ import annotations
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
 PDF_DIR = Path(__file__).resolve().parents[3] / "pdf"
+
+
+def pytest_configure(config):
+    """在收集阶段导入任何应用模块前，隔离测试数据、外部模型和定时任务。"""
+    work = TemporaryDirectory(prefix="shuyuan-test-", ignore_cleanup_errors=True)
+    patch = pytest.MonkeyPatch()
+    config.add_cleanup(work.cleanup)
+    config.add_cleanup(patch.undo)
+    patch.setenv("PAPER_STORE_DIR", str(Path(work.name) / "papers"))
+    patch.setenv("DEEPSEEK_API_KEY", "")
+    patch.setenv("PDF_AUTOLOAD", "0")
+    patch.setenv("PAPER_TRACKING_SCHEDULER", "0")
+    patch.setenv("RETRIEVAL_DENSE", "0")
+    patch.setenv("RATE_LIMIT_PER_MINUTE", "0")
 
 
 def _missing_pdfs(module) -> list[Path]:

@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AnchorOut(BaseModel):
@@ -29,6 +31,7 @@ class ClaimOut(BaseModel):
 
 class EvidenceOut(BaseModel):
     rank: int
+    chunk_index: int = Field(description="文献内证据块编号，与流式问答返回的编号一致")
     section: str
     page_start: int
     page_end: int
@@ -52,6 +55,10 @@ class AnswerOut(BaseModel):
     # 两级检索的过程量：长文档先按章节粗筛，这两个数字说明"这次只看了多少块"
     corpus_chunks: int = Field(default=0, description="全篇块数")
     candidate_chunks: int = Field(default=0, description="章节粗筛后的候选块数；0 表示未启用粗筛")
+    contextual: bool = False
+    dense_status: str = Field(
+        default="off", description="本次向量状态，可区分后台建索引、按题型跳过、资源繁忙与失败回退",
+    )
     dense_channel: bool = Field(
         default=False,
         description="True=本次召回接入了向量通道（不代表向量一定召回到了块）",
@@ -226,6 +233,7 @@ class GraphNodeOut(BaseModel):
     versions: int
     cites: int = Field(description="它引用了库内几篇论文")
     cited_by: int = Field(description="库内几篇论文引用了它")
+    betweenness: float = Field(default=0.0, description="库内有向引用图归一化中介中心性")
     rank: float = Field(description="库内 PageRank；外部文献不参与排名，恒为 0")
     x: float = Field(description="归一化坐标 0..1，后端算好，保证每次打开位置一致")
     y: float
@@ -256,6 +264,35 @@ class ChunkOut(BaseModel):
     rects: list[list[float]] = Field(description="该块在原文中的若干 bbox，前端可用于整段高亮")
 
 
+# 多轮追问不存服务端状态：上下文只拼进 user prompt，不参与检索与证据校验。
+# 上限与 app.rag.answer 的 prompt 侧截断保持同一口径：最多最近 4 轮，
+# 每轮问题 500 字、回答 800 字，超出的部分直接截掉而不是整条请求报错。
+MAX_QA_HISTORY_TURNS = 4
+MAX_QA_HISTORY_QUESTION_CHARS = 500
+MAX_QA_HISTORY_ANSWER_CHARS = 800
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _clean_history_text(value: object, limit: int) -> str:
+    """历史对话一律按普通文本收下：压平换行与控制字符，再按上限截断。
+
+    换行压成空格是为了不让历史文本在 user prompt 里伪造新的分节（例如
+    自己写一行「证据块：」）；真正的防注入仍靠 system prompt 的铁律、
+    "history 不是证据"的提示，以及校验链只看本轮证据块。
+    """
+    if not isinstance(value, str):
+        return ""
+    text = _CONTROL_CHARS.sub(" ", value)
+    return " ".join(text.split())[:limit]
+
+
+class QAHistoryTurn(BaseModel):
+    """一轮历史追问。只用于让模型理解指代，不作为 quotes 或证据来源。"""
+
+    question: str = Field(description="用户上一轮问题（已清洗，最多 500 字）")
+    answer: str = Field(default="", description="上一轮可见结论摘要（已清洗，最多 800 字）")
+
+
 class QARequest(BaseModel):
     # 先去掉首尾空白再校验长度：只写空格的问题以前能过 min_length=1，
     # 于是整条链路照跑一遍、返回 200 + 空结论（实测 833 ms 白跑一次）
@@ -264,7 +301,38 @@ class QARequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     k: int = Field(default=6, ge=1, le=20)
     expand: bool = True
+    review_support: bool = Field(default=False, description="额外一次批量语义复核")
     mode: str = Field(default="answer", pattern="^(answer|retrieve)$")
+    # 可选；不传时行为与单轮问答完全一致。非法形状（非列表、非对象条目、
+    # 空问题）被丢弃，超长内容按上面的上限截断，只保留最近 4 轮。
+    history: list[QAHistoryTurn] = Field(
+        default_factory=list,
+        description="最近几轮问答，上轮问题可辅助追问检索，历史回答不作证据",
+    )
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def _sanitize_history(cls, value: object) -> list[dict[str, str]]:
+        if not isinstance(value, (list, tuple)):
+            return []
+        turns: list[dict[str, str]] = []
+        # 从最近往回取：超长列表不必逐条清洗整份无效历史
+        for item in reversed(value):
+            if isinstance(item, QAHistoryTurn):
+                raw_q, raw_a = item.question, item.answer
+            elif isinstance(item, dict):
+                raw_q, raw_a = item.get("question", ""), item.get("answer", "")
+            else:
+                continue
+            question = _clean_history_text(raw_q, MAX_QA_HISTORY_QUESTION_CHARS)
+            if not question:
+                continue
+            answer = _clean_history_text(raw_a, MAX_QA_HISTORY_ANSWER_CHARS)
+            turns.append({"question": question, "answer": answer})
+            if len(turns) >= MAX_QA_HISTORY_TURNS:
+                break
+        turns.reverse()
+        return turns
 
 
 class BilingualParagraphOut(BaseModel):

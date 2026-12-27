@@ -28,6 +28,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --group dev
 
+      - name: Test paragraph alignment
+        run: node --test ../../scripts/test_reading_sync.cjs
+
       - name: Lint with ruff
         run: uvx --from ruff==0.17.8 ruff check app tests
 
@@ -37,6 +40,42 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: uv run --frozen python ../../scripts/fetch_demo_pdfs.py
+
+      # 轻量 UI 冒烟：后台起本地服务（临时数据目录，不写仓库 data/），等 /api/health 就绪后
+      # 用无头 Chrome 检查导航、文献库与阅读器。演示 PDF 已下载时上传其中一篇以覆盖数据渲染；
+      # 空库时脚本跳过依赖数据的检查。该步骤不阻塞后续测试。
+      - name: UI smoke (headless Chrome)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          PY="$(PYTHONIOENCODING=utf-8 uv run --frozen python -c 'import sys; print(sys.executable)' | tr -d '\r')"
+          STORE="$(mktemp -d)"
+          PAPER_STORE_DIR="$STORE" PDF_AUTOLOAD=0 RATE_LIMIT_PER_MINUTE=0 \
+            "$PY" -m uvicorn app.api.main:app --host 127.0.0.1 --port 8765 \
+            >"$RUNNER_TEMP/ui-smoke-api.log" 2>&1 &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true; wait "$API_PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$API_PID" 2>/dev/null; then
+              break
+            fi
+            if curl -sf --max-time 2 http://127.0.0.1:8765/api/health >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          if ! curl -sf --max-time 5 http://127.0.0.1:8765/api/health >/dev/null; then
+            echo "本地服务未就绪"
+            cat "$RUNNER_TEMP/ui-smoke-api.log"
+            exit 1
+          fi
+          PDF="../../pdf/2309.06180_vLLM-PagedAttention.pdf"
+          if [ -f "$PDF" ]; then
+            curl -fsS --max-time 120 -F "file=@$PDF" \
+              http://127.0.0.1:8765/api/papers >/dev/null \
+              || echo "上传演示 PDF 失败，按空库继续"
+          fi
+          uv run --frozen python ../../scripts/ui_smoke.py --url http://127.0.0.1:8765
 
       # tests/conftest.py 在 PDF 缺失时跳过依赖它们的模块，其余用例照常运行。
       - name: Run tests

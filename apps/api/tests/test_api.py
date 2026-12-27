@@ -30,13 +30,17 @@ VERBATIM = (
 
 @pytest.fixture(scope="module")
 def client(tmp_path_factory):
-    # 必须在导入 app 之前设好，模块级 STORE_DIR 是导入时求值的
-    import os
+    # 流式路由或其他测试可能已经导入 main 与 deps，显式绑定到同一个空库。
+    from app.api import deps, main
+    from app.api.registry import PaperRegistry
 
-    os.environ["PAPER_STORE_DIR"] = str(tmp_path_factory.mktemp("papers"))
-    from app.api.main import app
-
-    return TestClient(app)
+    store = tmp_path_factory.mktemp("api") / "papers"
+    registry = PaperRegistry(store)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PAPER_STORE_DIR", str(store))
+        patch.setattr(main, "registry", registry)
+        patch.setattr(deps, "registry", registry)
+        yield TestClient(main.app)
 
 
 @pytest.fixture(scope="module")

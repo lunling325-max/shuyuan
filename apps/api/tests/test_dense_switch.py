@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -48,6 +49,53 @@ class _FakePaper:
                   page_start=1, page_end=1, n_tokens=2, rects=[]),
         ]
         self._lock = threading.Lock()
+
+
+def test_auto_uses_lexical_while_building_and_bounds_pending(monkeypatch):
+    monkeypatch.setenv("RETRIEVAL_DENSE", "auto")
+    entered = threading.Event()
+    release = threading.Event()
+    model = _FakeEmbedder()
+    paper = _FakePaper()
+
+    def slow_load():
+        entered.set()
+        assert release.wait(5)
+        return model
+
+    monkeypatch.setattr(dense_switch, "load_embedder", slow_load)
+    monkeypatch.setattr(dense_switch, "MAX_PENDING", 1)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        monkeypatch.setattr(dense_switch, "_WARMER", worker)
+        try:
+            trace = {}
+            assert dense_for(paper, trace=trace) is None
+            assert trace["dense_status"] == "warming"
+            assert entered.wait(5)
+            assert paper._lock.acquire(blocking=False)
+            paper._lock.release()
+            assert dense_for(paper) is None
+            assert dense_for(_FakePaper(), trace=trace) is None
+            assert trace["dense_status"] == "busy"
+        finally:
+            release.set()
+    assert not dense_switch._PENDING
+    assert dense_for(paper, trace=trace) is paper._dense and model.document_calls == 1
+    assert trace["dense_status"] == "ready"
+
+
+def test_auto_failed_build_can_retry(monkeypatch):
+    monkeypatch.setenv("RETRIEVAL_DENSE", "auto")
+    paper = _FakePaper()
+    model = _FakeEmbedder()
+    attempts = iter((None, model))
+    monkeypatch.setattr(dense_switch, "load_embedder", lambda: next(attempts))
+    for _ in range(2):
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            monkeypatch.setattr(dense_switch, "_WARMER", worker)
+            assert dense_for(paper) is None
+        assert not dense_switch._PENDING
+    assert dense_for(paper).embedder is model
 
 
 class _EmptyRetriever:

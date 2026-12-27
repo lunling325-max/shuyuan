@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -108,6 +108,7 @@ class ToolContext:
     papers: list["Paper"]
     llm_call: Callable[..., dict] | None = None
     arxiv_fetch: Callable[[str], bytes] | None = None
+    graph_loader: Callable[[], Any] | None = None
     _by_id: dict[str, "Paper"] = field(init=False, repr=False)
     _graph: Any = field(default=None, init=False, repr=False)
 
@@ -124,7 +125,7 @@ class ToolContext:
     def graph(self):
         """整个运行只建一次图。建图要解析每篇的参考文献，重复调用很贵。"""
         if self._graph is None:
-            self._graph = build_graph(self.papers)
+            self._graph = self.graph_loader() if self.graph_loader else build_graph(self.papers)
         return self._graph
 
 
@@ -173,6 +174,7 @@ class CitationGraphArgs(_StrictArgs):
 
 
 class FindMainPapersArgs(_StrictArgs):
+    metric: Literal["rank", "betweenness"] = Field(default="rank", description="影响力用 rank，桥梁论文用 betweenness")
     top: int = Field(default=3, ge=1, le=10, description="返回几篇基石论文")
 
 
@@ -640,6 +642,7 @@ def _paper_rank_row(node) -> dict[str, Any]:
         "cites": node.cites,
         "cited_by": node.cited_by,
         "rank": node.rank,
+        "betweenness": node.betweenness,
     }
 
 
@@ -672,10 +675,19 @@ def _find_main_papers(ctx: ToolContext, args: FindMainPapersArgs) -> ToolOutcome
     papers = sorted(
         (node for node in graph.nodes if node.kind == "paper"),
         key=lambda node: (-node.rank, node.id),
-    )[: args.top]
-    data = {"papers": [_paper_rank_row(node) for node in papers]}
+    )
+    bridge = args.metric == "betweenness"
+    if bridge:
+        papers = sorted((p for p in papers if p.betweenness > 0), key=lambda p: -p.betweenness)
+    papers = papers[:args.top]
+    data = {"metric": args.metric, "papers": [_paper_rank_row(node) for node in papers]}
     if not papers:
-        summary = "引用图谱里没有库内论文。"
+        summary = "未发现中介中心性大于零的库内论文。" if bridge else "引用图谱里没有库内论文。"
+    elif bridge:
+        summary = "桥梁论文（按库内有向引用图中介中心性）：\n" + "\n".join(
+            f"{i}. {node.label}（中介中心性 {node.betweenness:.5f}，被引 {node.cited_by} 次）"
+            for i, node in enumerate(papers, start=1)
+        )
     else:
         summary = "基石论文（按库内 PageRank）：\n" + "\n".join(
             f"{i}. {node.label}（rank={node.rank}, 被引 {node.cited_by} 次）"
@@ -904,7 +916,7 @@ def build_tool_registry() -> ToolRegistry:
     registry.register(
         ToolSpec(
             name="find_main_papers",
-            description="按库内 PageRank 直接返回基石论文（被库内其他论文引用最多的核心工作）。",
+            description="按库内 PageRank 返回基石论文，或用 metric=betweenness 查找引用路径上的桥梁论文。",
             args_model=FindMainPapersArgs,
             handler=_find_main_papers,
         )

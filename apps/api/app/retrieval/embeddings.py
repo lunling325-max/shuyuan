@@ -13,7 +13,9 @@ BGE 的正确用法（不是随便取个均值）：
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 
@@ -46,8 +48,10 @@ class OnnxBgeEmbedder:
         except ImportError as exc:  # pragma: no cover - 取决于环境
             raise EmbedderUnavailable(f"缺少向量依赖：{exc}") from exc
 
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
         self._session = ort.InferenceSession(
-            str(model_path), providers=["CPUExecutionProvider"]
+            str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
         )
         self._inputs = {i.name for i in self._session.get_inputs()}
 
@@ -79,7 +83,7 @@ class OnnxBgeEmbedder:
         norms = np.linalg.norm(cls, axis=1, keepdims=True)
         return (cls / np.maximum(norms, 1e-9)).astype(np.float32)
 
-    def encode_documents(self, texts: list[str], *, batch_size: int = 32) -> np.ndarray:
+    def encode_documents(self, texts: list[str], *, batch_size: int = 4) -> np.ndarray:
         out = [self._run(texts[i : i + batch_size]) for i in range(0, len(texts), batch_size)]
         return np.vstack(out) if out else np.zeros((0, self.dim), dtype=np.float32)
 
@@ -89,9 +93,19 @@ class OnnxBgeEmbedder:
         )
 
 
+# 复用 ONNX 会话，避免每本论文持有一份模型权重。构建失败不缓存。
+_LOAD_LOCK = Lock()
+
+
+@lru_cache(maxsize=1)
+def _shared_embedder(model_dir: Path) -> OnnxBgeEmbedder:
+    return OnnxBgeEmbedder(model_dir)
+
+
 def load_embedder(model_dir: str | Path | None = None) -> OnnxBgeEmbedder | None:
     """拿得到模型就用，拿不到就返回 None（由调用方降级到纯词法）。"""
     try:
-        return OnnxBgeEmbedder(model_dir or DEFAULT_MODEL_DIR)
+        with _LOAD_LOCK:
+            return _shared_embedder(Path(model_dir or DEFAULT_MODEL_DIR).resolve())
     except EmbedderUnavailable:
         return None

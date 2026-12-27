@@ -25,7 +25,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Protocol
@@ -92,6 +92,7 @@ class GraphNode:
     rank: float
     x: float  # 归一化坐标 0..1，前端直接乘画布尺寸
     y: float
+    betweenness: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +157,43 @@ def _newest(group: list[PaperLike]) -> PaperLike:
 
 
 # ---------------------------------------------------------------- PageRank
+
+
+def betweenness(node_ids: Iterable[str], edges: Iterable[tuple[str, str]]) -> dict[str, float]:
+    """有向无权 Brandes 算法。按有序端点对归一化，等长路径平分贡献。"""
+    neighbors = {node: set() for node in sorted(set(node_ids))}
+    for src, dst in edges:
+        if src != dst and src in neighbors and dst in neighbors:
+            neighbors[src].add(dst)
+    score = dict.fromkeys(neighbors, 0.0)
+    n = len(neighbors)
+    if n < 3:
+        return score
+    for root, links in neighbors.items():
+        if not links:
+            continue
+        order = []
+        parents = defaultdict(list)
+        paths = defaultdict(int, {root: 1})
+        dist = {root: 0}
+        todo = deque([root])
+        while todo:
+            src = todo.popleft()
+            order.append(src)
+            for dst in neighbors[src]:
+                if dst not in dist:
+                    dist[dst] = dist[src] + 1
+                    todo.append(dst)
+                if dist[dst] == dist[src] + 1:
+                    paths[dst] += paths[src]
+                    parents[dst].append(src)
+        credit = defaultdict(float)
+        for dst in reversed(order):
+            for src in parents[dst]:
+                credit[src] += paths[src] / paths[dst] * (1 + credit[dst])
+            if dst != root:
+                score[dst] += credit[dst]
+    return {k: v / ((n - 1) * (n - 2)) for k, v in score.items()}
 
 
 def pagerank(
@@ -638,11 +676,11 @@ def build_graph(papers: list[PaperLike], *, max_external: int = MAX_EXTERNAL) ->
     # 于是"被 2 篇引用"的 GloVe 会排在"被 3 篇引用"的 Transformer 前面 ——
     # 实测就是这样（外部叶子 0.0442 vs 论文 0.0388），榜首是读者没法点开的文献，
     # 排名因此失去意义。名次留给"库里这几篇互相之间谁更核心"。
-    rank = pagerank(
-        [node_id for node_id, _ in clusters],
-        [e.as_tuple() for e in edges.values()
-         if e.target.startswith("paper:") and e.source.startswith("paper:")],
-    )
+    internal = [node_id for node_id, _ in clusters]
+    citations = [e.as_tuple() for e in edges.values()
+                 if e.target.startswith("paper:") and e.source.startswith("paper:")]
+    rank = pagerank(internal, citations)
+    bridges = betweenness(internal, citations)
 
     # 度数只数**库内论文之间**的边：外部文献的"被引次数"才有意义（几篇库内论文引它），
     # 论文的"引用数"也只该数它引了几篇库内论文，否则两边数出来的东西不是一回事
@@ -699,6 +737,7 @@ def build_graph(papers: list[PaperLike], *, max_external: int = MAX_EXTERNAL) ->
             cites=out_deg[nid],
             cited_by=in_deg[nid],
             rank=round(rank.get(nid, 0.0), 6),
+            betweenness=round(bridges.get(nid, 0.0), 9),
             x=round(pos.get(nid, (0.5, 0.5))[0], 4),
             y=round(pos.get(nid, (0.5, 0.5))[1], 4),
         )

@@ -42,8 +42,8 @@ ROLES: tuple[Role, ...] = (
     Role(
         name="analyst",
         title="图谱与版本分析",
-        keywords=("基石", "核心", "引用", "被引", "排名", "影响力", "版本", "改动",
-                  "区别", "对比", "哪些版本", "pageRank", "citation"),
+        keywords=("基石", "桥梁", "中介中心性", "核心", "引用", "被引", "排名", "影响力", "版本", "改动",
+                  "区别", "对比", "哪些版本", "pageRank", "betweenness", "citation"),
         tools=("list_papers", "citation_graph", "find_main_papers", "compare_versions", "get_paper", "find_code_repo"),
         hint="你负责库内引用结构、基石论文与同一论文多版本之间的差异。",
     ),
@@ -75,17 +75,28 @@ GENERAL = Role(
 def route(task: str) -> tuple[Role, str]:
     """返回 (角色, 命中的关键词)。没有命中返回通用角色，关键词为空串。
 
-    多个角色同时命中时按 ROLES 的先后取第一个 —— 顺序即优先级：
-    图谱/版本类词比泛泛的疑问词更能说明任务性质。
+    最长匹配确定主角色，同长度按 ROLES 顺序。跨角色任务合并工具集。
     """
     text = (task or "").lower()
     best: tuple[Role, str] | None = None
     for role in ROLES:
         for kw in role.keywords:
-            if kw in text:
+            if kw.lower() in text:
                 if best is None or len(kw) > len(best[1]):
                     best = (role, kw)
-    return best if best else (GENERAL, "")
+    if best is None:
+        return GENERAL, ""
+    # 一条任务可能同时要求查图谱、核对原文、找代码。保留主角色，合并所需工具权限。
+    matched = [r for r in ROLES if any(k.lower() in text for k in r.keywords)]
+    if len(matched) == 1:
+        return best
+    primary, keyword = best
+    return Role(
+        name=primary.name, title=" / ".join(r.title for r in matched),
+        keywords=primary.keywords,
+        tools=tuple(dict.fromkeys(tool for r in matched for tool in r.tools)),
+        hint=" ".join(r.hint for r in matched),
+    ), keyword
 
 
 def tools_for(role: Role, registry):

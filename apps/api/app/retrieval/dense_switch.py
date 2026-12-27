@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from app.retrieval.dense import DenseIndex
 from app.retrieval.embeddings import load_embedder
 
 ENV_VAR = "RETRIEVAL_DENSE"
-_TRUTHY = frozenset({"1", "true", "on"})
+_TRUTHY = frozenset({"1", "true", "on", "auto"})
 
 # 超过这个块数就不建向量索引，直接退回纯词法。
 # 依据（本机实测，2026-12-05）：28 块的论文冷启动 4.4 秒、进程内存 +1.0 GB；
@@ -26,9 +27,13 @@ _TRUTHY = frozenset({"1", "true", "on"})
 # 这就是一次 OOM。演示要的是「能开能关」，不是「任何文档都硬上」。
 MAX_CHUNKS_FOR_DENSE = 200
 
-# 只有测试或被别的代码构造出来的假 paper 才没有 `_lock`；给一个进程级兜底，
-# 保证"同一篇只建一次"在那种情况下也成立。
-_FALLBACK_LOCK = threading.Lock()
+# 一个工作线程串行建索引，最多保留四篇等待或正在处理的文献。
+# 这个锁独立于 Paper._lock，避免向量冷启动拖住同篇的 BM25、图表或公式查询。
+_INDEX_SLOT = threading.Lock()
+_WARMER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dense-index")
+_PENDING_LOCK = threading.Lock()
+_PENDING: set[int] = set()
+MAX_PENDING = 4
 
 
 def dense_enabled() -> bool:
@@ -36,39 +41,70 @@ def dense_enabled() -> bool:
     return os.environ.get(ENV_VAR, "").strip().lower() in _TRUTHY
 
 
-def dense_for(paper) -> DenseIndex | None:
-    """按需返回这篇论文的向量索引；关闭或不可用时返回 None。
-
-    返回 None 的语义是"这次只走词法"：`retrieve()` 收到 None 后行为与
-    加这个开关之前完全一致（包括长文档的章节粗筛）。
-    """
-    if not dense_enabled():
-        return None
-
-    cached = getattr(paper, "_dense", None)
-    if cached is not None:
-        return cached
-
-    lock = getattr(paper, "_lock", None) or _FALLBACK_LOCK
-    with lock:
-        # 双检：两个请求同时进来时只建一份，和 `_bm25` 的懒加载一致。
+def _build(paper) -> DenseIndex | None:
+    with _INDEX_SLOT:
         cached = getattr(paper, "_dense", None)
         if cached is not None:
             return cached
-
         try:
-            chunks = getattr(paper, "chunks", None) or []
-            if not chunks or len(chunks) > MAX_CHUNKS_FOR_DENSE:
-                return None
             embedder = load_embedder()
-            if embedder is None:  # 模型或依赖缺失：降级到纯词法
+            if embedder is None:
                 return None
-            index = DenseIndex.build(chunks, embedder)
-        except Exception:  # noqa: BLE001 —— 增强通道的任何异常都不能让请求失败
+            index = DenseIndex.build(paper.chunks, embedder)
+        except Exception:  # noqa: BLE001 —— 可选通道失败时保留词法结果
             return None
-
         try:
             paper._dense = index
-        except Exception:  # noqa: BLE001 —— 极端情况下对象不允许挂属性，也要能用
+        except (AttributeError, TypeError):
             pass
         return index
+
+
+def _warm(paper) -> None:
+    try:
+        if dense_enabled():
+            _build(paper)
+    finally:
+        with _PENDING_LOCK:
+            _PENDING.discard(id(paper))
+
+
+def dense_for(paper, *, trace: dict | None = None) -> DenseIndex | None:
+    """强制模式等待索引。auto 冷请求先走词法，同篇后续请求复用已建索引。"""
+    status = trace if trace is not None else {}
+    if not dense_enabled():
+        status["dense_status"] = "off"
+        return None
+    cached = getattr(paper, "_dense", None)
+    if cached is not None:
+        status["dense_status"] = "ready"
+        return cached
+    chunks = getattr(paper, "chunks", None)
+    if not chunks or len(chunks) > MAX_CHUNKS_FOR_DENSE:
+        status["dense_status"] = "too_large" if chunks else "empty"
+        return None
+    if os.getenv(ENV_VAR, "").strip().lower() != "auto":
+        index = _build(paper)
+        status["dense_status"] = "ready" if index is not None else "unavailable"
+        return index
+
+    with _PENDING_LOCK:
+        # 在拿锁之前已有任务可能刚刚结束。
+        cached = getattr(paper, "_dense", None)
+        if cached is not None:
+            status["dense_status"] = "ready"
+            return cached
+        if id(paper) in _PENDING:
+            status["dense_status"] = "warming"
+            return None
+        if len(_PENDING) >= MAX_PENDING:
+            status["dense_status"] = "busy"
+            return None
+        _PENDING.add(id(paper))
+        try:
+            _WARMER.submit(_warm, paper)
+            status["dense_status"] = "warming"
+        except RuntimeError:  # 解释器退出或线程池已关闭
+            _PENDING.discard(id(paper))
+            status["dense_status"] = "unavailable"
+    return None

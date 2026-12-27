@@ -40,6 +40,10 @@ def client(registry, monkeypatch):
     from app.api import deps
     from app.api.routers.cross import router
 
+    # 跨文献对比路由在调用模型前检查 DEEPSEEK_API_KEY；干净环境（如 CI）没有 .env，
+    # 不设占位值会直接走缺 key 降级分支，使依赖假模型返回的用例误红。
+    # 缺 key 的降级路径由 test_missing_key_degrades_with_evidence 自己 delenv 验证。
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     monkeypatch.setattr(deps, "registry", registry)
     app = FastAPI()
     app.include_router(router)

@@ -19,32 +19,39 @@
  *   中文字体也由系统提供，不用配 CJK 宏包。
  */
 
-@page { size: A4; margin: 11mm 11mm; }
+@page {
+  size: A4;
+  margin: 10mm;
+  @bottom-right { content: counter(page) " / " counter(pages); font: 8pt Arial; color: #526b86; }
+  @bottom-left { content: "溯源  ·  科研助手"; font: 8pt "Microsoft YaHei",sans-serif; color: #526b86; }
+}
 
 body {
   font-family: "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", system-ui, sans-serif;
-  font-size: 10pt; line-height: 1.38; color: #000; max-width: none;
+  font-size: 9.6pt; line-height: 1.33; color: #000; max-width: none;
 }
 
 /* pandoc 会把 --metadata title 渲染成一个大标题；文档本身已有 H1，藏掉避免重复 */
 header#title-block-header { display: none; }
 
-p { margin: 3pt 0; }
-ul, ol { margin: 3pt 0; padding-left: 18pt; }
+p { margin: 2pt 0; }
+ul, ol { margin: 2pt 0; padding-left: 16pt; }
 li { margin: 1pt 0; }
 h1 { font-size: 20pt; text-align: center; border-bottom: 0; padding-bottom: 0; margin-top: 0; }
-h2 { font-size: 14pt; margin-top: 9pt; page-break-after: avoid; color: #000; }
-h3 { font-size: 11.5pt; margin-top: 8pt; page-break-after: avoid; }
+h2 { font-size: 14pt; margin-top: 8pt; page-break-after: avoid; color: #153c68; }
+h3 { font-size: 11.5pt; margin-top: 7pt; page-break-after: avoid; }
 
-table { border-collapse: collapse; width: 100%; font-size: 7.7pt; margin: 6pt 0; page-break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; font-size: 7.5pt; margin: 6pt 0; page-break-inside: avoid; }
 th, td { border: 1px solid #999; padding: 1px 3px; text-align: left; vertical-align: top; }
-th { background: #eee; font-weight: 700; }
+th { background: #eaf1fa; color: #153c68; font-weight: 700; }
+td, th, p, li { overflow-wrap: anywhere; }
+html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 
 code { background: #f0f0f0; padding: 1px 4px; border-radius: 3px; font-size: 9pt; color: #000; }
 pre {
   background: #f7f7f7; border: 1px solid #ccc; border-radius: 0;
   padding: 8px 10px; font-size: 8.5pt; line-height: 1.45;
-  overflow: hidden; page-break-inside: avoid;
+  white-space: pre-wrap; overflow-wrap: anywhere; page-break-inside: avoid;
 }
 
 blockquote {
@@ -55,14 +62,31 @@ blockquote {
 hr { border: 0; border-top: 1px solid #bbb; margin: 9pt 0; }
 
 /* 截图：整幅宽度、不跨页断开，图注紧跟图下方且不单独落到下一页 */
-img { max-width: 82%; height: auto; display: block; margin: 6pt auto 2pt; page-break-inside: avoid; }
+img { max-width: 80%; height: auto; display: block; margin: 6pt auto 2pt; page-break-inside: avoid; }
 img + em, p > em:only-child { display: block; font-size: 8.5pt; color: #333; margin: 0 0 10pt; }
 
-/* 目录：单列两栏对齐，不加任何框线；页码靠右 */
-.toc { font-size: 8.2pt; line-height: 1.26; margin: 3pt 0 5pt; }
+/* 打印时使用深色代码注释，避免灰底上对比度不足。 */
+pre code span.co, pre code span.cf { color: #284c69; }
+pre code span.at { color: #2a5938; }
+
+/* 目录：单列两栏对齐，页码靠右 */
+.toc { font-size: 8.2pt; line-height: 1.12; margin: 3pt 0 5pt; break-after: page; }
 .toc .row { display: flex; align-items: baseline; }
 .toc .row .t { flex: 1; white-space: nowrap; overflow: hidden; }
-.toc .row .p { flex: none; margin-left: 8pt; }
+.toc .row .t::after {
+  content: ""; display: inline-block; width: 100%; margin-left: 6pt;
+  vertical-align: middle; border-bottom: 0.5pt dotted #c7d3df;
+}
+.toc .row .p { flex: none; margin-left: 6pt; }
+
+/* 技术文档附录 A 的请求方法与路径要能整行复制。 */
+.toc ~ table:last-of-type :is(th, td):nth-child(-n+2),
+h2[id^="附录"] + table :is(th, td):nth-child(-n+2) {
+  white-space: nowrap; overflow-wrap: normal;
+}
+h2[id^="附录"] + table :is(th, td) { padding: 3pt 4pt; }
+pre code { background: transparent; padding: 0; }
+.toc .row:not(.l3) { color: #153c68; font-weight: 700; }
 .toc .row.l3 { padding-left: 14pt; font-size: 7.9pt; }
 
 a { color: #000; text-decoration: none; }

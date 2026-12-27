@@ -20,7 +20,7 @@
 正文逐字截取。模型编出来的 id、类型不对的 chunk_index 一律丢弃并计数。
 
 降级底线：模型不可用时返回 200 + `degraded=True` + 规则式计划
-（直接拿任务原文做 `search_library`），并用工具观测拼出可核对的结论。
+（明确的排名请求查本地图谱，其余查询尽量走全库检索），只展示工具实际观测。
 库为空由路由层提前返回 400，不在这里处理。
 """
 
@@ -117,6 +117,9 @@ PLAN_SYSTEM_PROMPT = """你是科研助手 Agent 的规划器。只输出 JSON�
 5. 只读检索：search_arxiv 不会下载或入库，别把它当作获取全文的手段。
 6. 若干步骤之间没有数据依赖时（例如分别查两篇论文的元信息、同时检索两个关键词），
    给它们相同的 parallel_group 编号，服务端会并发执行；有依赖的步骤不要放进同一组。
+7. 每步 id 必须与数组位置一致（从 1 开始）。有前置依赖时给出 depends_on 数组，
+   如第 3 步需第 1、2 步都成功，写 "depends_on":[1,2]。只能依赖前面的步骤。
+   完全独立的只读步骤可写 "depends_on":[]。参数必须是可直接调用的常量。
 
 输出格式：
 {"steps": [{"id": 1, "tool": "search_library", "args": {"query": "attention", "k": 5}, "why": "先定位相关证据块"}]}
@@ -161,6 +164,7 @@ class PlanStep:
     # 同组步骤可以并发执行：它们之间没有数据依赖（例如「分别取两篇论文的元信息」）。
     # None 表示按顺序执行；有组号的步骤会与相邻同组步骤一起并发跑，再统一决策。
     parallel_group: int | None = None
+    depends_on: tuple[int, ...] | None = None
 
 
 @dataclass(slots=True)
@@ -192,6 +196,9 @@ class TraceEntry:
     dropped_reason: str | None = None
     # 给模型决策用的完整观测（registry 已按 MAX_OBSERVATION_CHARS 截断）；API 只暴露 preview
     observation_full: str = ""
+    ranked_papers: list[dict[str, Any]] = field(default_factory=list)
+    plan_id: int = 0
+    batch: int = 0
 
 
 @dataclass(slots=True)
@@ -263,13 +270,32 @@ def _papers_text(papers: list) -> str:
 def fallback_plan(
     task: str, tools: ToolRegistry | None = None, *, max_steps: int = MAX_PLAN_STEPS
 ) -> list[PlanStep]:
-    """模型不可用时的规则式计划。
-
-    只选最稳的一步：拿任务原文去查全库 BM25。中文任务查英文库可能 0 召回，
-    但这是**可以解释的 0 召回**，比"编一个答案"诚实，也比空白页有用。
-    """
+    """模型不可用时，只在当前角色允许的工具中查本地图谱或做关键词检索。"""
     tools = tools if tools is not None else TOOLS
-    if max_steps < 1 or tools.get("search_library") is None:
+    if max_steps < 1:
+        return []
+
+    text = task.lower()
+    if tools.get("find_main_papers") is not None:
+        rankings = (
+            ("betweenness", ("桥梁", "中介中心性", "betweenness"), "中介中心性"),
+            ("rank", ("基石", "核心论文", "核心文献", "pagerank"), "PageRank"),
+        )
+        # 双榜按用户先提及的顺序执行，复用同一份库内引用图。
+        requested = sorted(
+            (min(text.index(k) for k in keywords if k in text), metric, label)
+            for metric, keywords, label in rankings if any(k in text for k in keywords)
+        )
+        if requested:
+            return [
+                PlanStep(
+                    id=i, tool="find_main_papers", args={"metric": metric, "top": 3},
+                    why=f"模型不可用，按库内引用图的{label}列出前 3 篇",
+                )
+                for i, (_, metric, label) in enumerate(requested[:max_steps], 1)
+            ]
+
+    if tools.get("search_library") is None:
         return []
     query = " ".join(task.split())[:200]
     return [
@@ -318,15 +344,15 @@ def plan_task(
             system = f"{system}{chr(10)}{chr(10)}当前角色：{role.title}。{role.hint}"
         raw = call(user, system=system, temperature=0.0)
     except Exception as exc:  # noqa: BLE001 —— 任何模型侧失败都走降级
-        reason = _one_line(exc)
-        return Plan(
-            task=task,
-            steps=fallback_plan(task, tools, max_steps=limit),
-            degraded=True,
-            notes=[
-                f"大模型不可用（{reason}），已改用规则式降级计划（search_library）。"
-            ],
-        )
+        steps = fallback_plan(task, tools, max_steps=limit)
+        message = f"大模型不可用（{_one_line(exc)}）。"
+        if steps:
+            message += f"已改用规则式降级计划（{steps[0].tool}）。"
+        else:
+            message += "当前角色没有适用的离线工具。"
+        if steps and steps[0].tool == "find_main_papers" and task_requires_evidence(task):
+            message += "仅返回库内图谱排名，未核对论文原文。"
+        return Plan(task=task, steps=steps, degraded=True, notes=[message])
 
     return _parse_plan(task, raw, tools, limit)
 
@@ -352,6 +378,7 @@ def _parse_plan(
 
     steps: list[PlanStep] = []
     dropped: list[DroppedStep] = []
+    remap: dict[int, int] = {}
     for position, item in enumerate(items, start=1):
         if not isinstance(item, dict):
             reason = "步骤不是 JSON 对象"
@@ -363,6 +390,12 @@ def _parse_plan(
         raw_args = item.get("args", {})
         why = truncate(str(item.get("why") or "").strip(), MAX_WHY_CHARS)
         spec, parsed, reason = tools.validate(tool, raw_args)
+        parents = item.get("depends_on")
+        if parents is not None and not reason:
+            # 只允许反向引用已校验的序号，天然无环。被拦下的前置步骤不能被重新编号顶替。
+            if (not isinstance(parents, list) or len(parents) > max_steps
+                    or any(type(p) is not int or p not in remap for p in parents)):
+                reason = "依赖必须指向前面已通过校验的步骤"
         if reason:
             tool_name = tool if isinstance(tool, str) else "?"
             notes.append(f"丢弃第 {position} 个步骤（{tool_name}）：{reason}。")
@@ -380,6 +413,9 @@ def _parse_plan(
         group = item.get("parallel_group")
         # 只接受正整数；其它写法当作"不并行"，不因为一个可选字段丢掉整步
         group = group if isinstance(group, int) and not isinstance(group, bool) and group > 0 else None
+        if parents is not None or not spec.read_only:
+            group = None
+        remap[position] = len(steps) + 1
         # id 用"通过校验后的顺序"重新编号：模型给的 id 可能重复或跳号，
         # 前端按 id 渲染执行顺序时会错位。
         steps.append(
@@ -389,6 +425,8 @@ def _parse_plan(
                 args=parsed.model_dump(),
                 why=why,
                 parallel_group=group,
+                depends_on=tuple(dict.fromkeys(remap[p] for p in parents))
+                if parents is not None else None,
             )
         )
 
@@ -429,7 +467,8 @@ def _autogroup_readonly_runs(steps: list[PlanStep], tools: ToolRegistry) -> None
     while i < len(steps):
         first = steps[i]
         spec = tools.get(first.tool)
-        if first.parallel_group is not None or spec is None or not spec.read_only:
+        if (first.parallel_group is not None or first.depends_on is not None
+                or spec is None or not spec.read_only):
             i += 1
             continue
         run = [first]
@@ -437,8 +476,9 @@ def _autogroup_readonly_runs(steps: list[PlanStep], tools: ToolRegistry) -> None
         while (
             j < len(steps)
             and steps[j].parallel_group is None
+            and steps[j].depends_on is None
             and steps[j].tool == first.tool
-            and steps[j].args != first.args
+            and all(steps[j].args != previous.args for previous in run)
         ):
             run.append(steps[j])
             j += 1
@@ -837,6 +877,9 @@ def _local_answer(trace: list[TraceEntry]) -> str:
         "以下为可核对的工具观测摘要："
     ]
     for entry in executed[:6]:
+        if entry.tool == "find_main_papers" and entry.ok and entry.observation_full:
+            lines.append(entry.observation_full)
+            continue
         text = " ".join(entry.observation_preview.split())
         lines.append(f"- {entry.tool}：{text[:180]}")
     return "\n".join(lines)
@@ -962,6 +1005,23 @@ def _take_batch(queue: list[PlanStep], budget: int) -> list[PlanStep]:
     return batch
 
 
+def _ready_batch(queue, budget, tools, completed):
+    """在连续的显式只读 DAG 中取当前可执行的节点。旧计划、写操作都是顺序屏障。"""
+    ready = []
+    for step in queue:
+        if step.depends_on is None or not tools.get(step.tool).read_only:
+            break
+        if all(completed.get(parent) for parent in step.depends_on):
+            ready.append(step)
+            if len(ready) >= min(budget, MAX_PARALLEL_STEPS):
+                break
+    if not ready:
+        return _take_batch(queue, budget)
+    for step in ready:
+        queue.remove(step)
+    return ready
+
+
 def _run_batch(
     batch: list[PlanStep], tools: ToolRegistry, context: Any
 ) -> list[tuple[PlanStep, ToolOutcome, int]]:
@@ -991,6 +1051,7 @@ def run_task(
     max_steps: int = MAX_PLAN_STEPS,
     arxiv_fetch: Callable[[str], bytes] | None = None,
     role: Role | None = None,
+    graph_loader: Callable[[], Any] | None = None,
 ) -> AgentRun:
     """规划 → 执行 → 观测回喂 → 动态追加/收尾。"""
     # 角色路由：在**这里**裁工具，保持"工具来源"只有一个（planner.TOOLS）。
@@ -1003,11 +1064,13 @@ def run_task(
     # 注入了自定义 llm_call（测试或替换实现）就只用它，不走原生 tools 路径
     use_native = llm_call is None
 
-    plan = plan_task(task, papers, llm_call=call, tools=tools, max_steps=limit)
+    plan = plan_task(task, papers, llm_call=call, tools=tools, max_steps=limit, role=role)
     notes = list(plan.notes)
     degraded = plan.degraded
 
-    context = ToolContext(papers=papers, llm_call=call, arxiv_fetch=arxiv_fetch)
+    context = ToolContext(
+        papers=papers, llm_call=call, arxiv_fetch=arxiv_fetch, graph_loader=graph_loader,
+    )
     trace: list[TraceEntry] = []
 
     # 计划阶段丢弃的步骤也进 trace：前端要能显示"模型想调一个不存在的工具，
@@ -1035,16 +1098,34 @@ def run_task(
     finish_answer: str | None = None
     finish_evidence: list[Any] | None = None
 
-    while queue and executed < limit:
-        # 同一 parallel_group 的相邻步骤彼此无数据依赖，并发执行；
-        # 其余情况逐条执行，行为与加并行之前完全一致。
-        batch = _take_batch(queue, limit - executed)
+    completed: dict[int, bool] = {}
+    batch_number = 0
+    while queue and executed < limit:  # 显式依赖是前向执行的硬约束
+        # 队首依赖均已出队。失败只剪掉相关分支，不消耗工具预算。
+        head = queue[0]
+        blocked = [p for p in head.depends_on or () if not completed.get(p)]
+        if blocked:
+            queue.pop(0)
+            completed[head.id] = False
+            reason = f"前置步骤 {blocked} 未成功"
+            notes.append(f"跳过计划第 {head.id} 步：{reason}")
+            trace.append(TraceEntry(
+                step=0, plan_id=head.id, tool=head.tool, args=head.args, why=head.why,
+                ok=False, took_ms=0, observation_preview="", dropped_reason=reason,
+            ))
+            continue
+        batch = _ready_batch(queue, limit - executed, tools, completed)
+        batch_number += 1
         results = _run_batch(batch, tools, context)
         for step, outcome, took_ms in results:
             executed += 1
+            if step.id:
+                completed[step.id] = outcome.ok
             trace.append(
                 TraceEntry(
                     step=executed,
+                    plan_id=step.id,
+                    batch=batch_number,
                     tool=step.tool,
                     args=step.args,
                     why=step.why,
@@ -1054,6 +1135,8 @@ def run_task(
                         outcome.summary, MAX_PREVIEW_CHARS
                     ),
                     observation_full=outcome.summary,
+                    ranked_papers=(outcome.data.get("papers", [])
+                                   if outcome.ok and step.tool == "find_main_papers" else []),
                     dropped_reason=outcome.dropped_reason or None,
                 )
             )
@@ -1079,6 +1162,9 @@ def run_task(
 
         decision = _parse_decision(raw, tools)
         if decision.kind == "finish":
+            if any(s.depends_on for s in queue):
+                notes.append("前置任务尚未全部处理，继续检查依赖分支。")
+                continue
             # 判"空手"要看**解析后还剩几条**：模型给了一堆指针、但全部指向本轮没观测过的块，
             # 与一条没给是同一个结果（都会被服务端剔除）。
             resolved, _dropped = _resolve_evidence(
@@ -1090,18 +1176,21 @@ def run_task(
                 evidence_required
                 and empty_evidence
                 and not evidence_reminded
+                and queue
                 and executed < limit
             ):
                 evidence_reminded = True
                 notes.append("模型收尾时未给出证据，已要求补齐一次。")
                 continue
-            # 提醒过了仍然空手：说明本轮观测里根本没有可用证据（例如第一步用的是
+            # 提醒过或队列已空时，若仍未做过检索则补一次（例如第一步用的是
             # find_main_papers，它只回摘要不回块）。服务端补一次检索取证，
             # 让下一步有真实块可引 —— 这一步会照常出现在轨迹里，不隐藏。
             if (
                 evidence_required
                 and empty_evidence
-                and evidence_reminded
+                and (evidence_reminded or not queue)
+                and tools.get("search_library") is not None
+                and not any(t.tool == "search_library" and t.step for t in trace)
                 and executed < limit
             ):
                 queue.insert(0, PlanStep(

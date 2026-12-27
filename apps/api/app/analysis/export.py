@@ -314,7 +314,7 @@ def _tikz_axis_block(
 
     options = [
         "axis lines=left",
-        "width=12.6cm",
+        r"width=0.95\linewidth",
         "height=7.4cm",
         f"title={{{_tex(context.title)}}}",
         f"xlabel={{{_tex(context.x_label)}}}",
@@ -421,7 +421,8 @@ def _tikz_axis_block(
 def _tikz_preamble(series_count: int) -> list[str]:
     lines = [
         "% 由数据可视化接口生成，可直接粘贴进 LaTeX。",
-        "% 需要 \\usepackage{pgfplots}；含中文标签时请用 XeLaTeX/LuaLaTeX + ctex。",
+        "% 需要 \\usepackage{pgfplots}。自动图题可能含中文，请用 XeLaTeX + ctex。",
+        "% 或在导言区添加 \\usepackage{fontspec}\\setmainfont{Microsoft YaHei}（替换为已安装的中文字体）。",
     ]
     palette = (
         "2F6DB3",

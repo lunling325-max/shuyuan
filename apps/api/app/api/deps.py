@@ -130,6 +130,7 @@ def evidence_out(hits: list[Hit]) -> list[EvidenceOut]:
     return [
         EvidenceOut(
             rank=i,
+            chunk_index=h.chunk.index,
             section=h.chunk.section,
             page_start=h.chunk.page_start,
             page_end=h.chunk.page_end,

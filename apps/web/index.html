@@ -391,6 +391,11 @@ mark{
 .refrow{padding:9px 10px;border:1px solid var(--hair);border-radius:var(--r-md);font-size:var(--fs-xs);
   line-height:1.55;cursor:pointer;background:var(--surface-2)}
 .refrow:hover{border-color:var(--s1)}
+.ag-ranking{margin:0 0 14px;display:grid;gap:6px}
+.ag-ranking .refrow{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:center;cursor:pointer}
+.ag-ranking .refrow:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.ag-ranking .raw{display:block;margin-top:4px;font-variant-numeric:tabular-nums}
+.ag-ranking .rank-value{color:var(--s1-ink);font-variant-numeric:tabular-nums;font-weight:600}
 .refrow.flash{border-color:var(--warn);box-shadow:0 0 0 2px var(--wash)}
 .refrow .k{font-weight:700;color:var(--s1-ink);margin-right:5px}
 .refrow .raw{color:var(--ink-3);font-size:var(--fs-xs)}
@@ -542,12 +547,26 @@ mark{
 .composer input::placeholder{color:var(--ink-3);opacity:1}
 .composer .send{width:26px;height:26px;border-radius:7px;border:0;background:var(--s1-btn);color:#fff;
   display:grid;place-items:center;font-size:var(--fs-sm)}
+/* 多轮追问提示与新对话入口：放在输入框上方一行，不挤占已有 id/aria */
+.qa-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.qa-review{display:flex;align-items:center;gap:4px;cursor:pointer;font-size:var(--fs-xs);color:var(--ink-2)}
+.qa-review input{accent-color:var(--s1);margin:0}
+.qa-review:has(:checked){color:var(--s1-ink)}
+.qa-tools .note{margin:0;font-size:var(--fs-xs)}
+.qa-tools .btn{padding:2px 8px;font-size:var(--fs-xs);line-height:1.5;flex:none}
+.qa-tools .btn:disabled{opacity:.45;cursor:default}
 
 /* ============ 中英对照 ============ */
 .compare{height:100%;display:grid;grid-template-rows:auto 1fr;gap:12px}
 /* 工具条会折行：窄屏上两个下拉 + 两个按钮一行放不下 */
 .compare .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);overflow:hidden}
+.split{display:grid;grid-template-columns:minmax(0,var(--left,1fr)) 14px minmax(0,var(--right,1fr));overflow:hidden}
+#cmp-divider{display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none}
+#cmp-divider::before{content:"";width:4px;height:44px;border-radius:6px;background:var(--axis)}
+#cmp-divider:is(:hover,:focus-visible,:active)::before{background:var(--s1)}
+.pane [data-pair]{border-radius:4px;cursor:text}
+.pane .paired{background:var(--wash);box-shadow:-3px 0 var(--s1),0 0 0 3px var(--wash)}
+.pane{overscroll-behavior:contain;min-width:0;overflow-wrap:anywhere;scrollbar-gutter:stable}
 .pane{overflow:auto;padding:22px var(--sp-5);font-size:var(--fs-sm);line-height:1.75}
 .pane.en{font-family:Georgia,serif;color:#3a3a38}
 [data-theme="dark"] .pane.en{color:#d8d6cd}
@@ -652,6 +671,14 @@ svg{width:100%;height:auto;display:block}
 
 .side{display:flex;flex-direction:column;gap:14px;overflow:auto}
 .rank{padding:14px}
+.graph-metrics{display:flex;gap:3px;border:1px solid var(--hair);border-radius:8px;padding:3px;margin:9px 0;background:var(--bg-2)}
+.graph-metrics button{flex:1;background:none;border:0;color:var(--ink-2);border-radius:5px;padding:5px;font-size:var(--fs-xs);cursor:pointer}
+.graph-metrics [aria-pressed=true]{background:var(--surface-2);color:var(--s1-ink);box-shadow:0 1px 3px var(--ring);font-weight:600}
+#graph-canvas line.active{stroke:var(--s1);opacity:1;stroke-width:2.2}
+#graph-canvas line.quiet{opacity:.09}
+#graph-canvas .gnode.quiet:not(:hover,:focus){opacity:.36}
+.path-link{display:block;text-align:left;width:100%;line-height:1.45;padding:5px 0;background:none;border:none;color:var(--s1-ink);cursor:pointer;font-size:var(--fs-xs)}
+.path-link:hover{text-decoration:underline}
 .rank h4{margin:0 0 3px;font-size:var(--fs-sm)}
 .rank .note{font-size:var(--fs-xs);color:var(--ink-3);margin:0 0 12px}
 /* 宽屏上整张图都在，不需要提示；窄屏才显示（规则在下面的媒体查询里） */
@@ -822,7 +849,8 @@ svg{width:100%;height:auto;display:block}
   /* 综述和 Agent 也是两栏：漏了这两条，390px 下计划文字被挤成一列竖排 */
   .review{grid-template-columns:minmax(0,1fr)}
   .agent{grid-template-columns:minmax(0,1fr)}
-  .split{grid-template-columns:minmax(0,1fr)}
+  .split{grid-template-columns:minmax(0,1fr);gap:8px}
+  #cmp-divider{display:none}
   .pane{max-height:52vh}
 }
 @media (max-width:767px){
@@ -889,6 +917,7 @@ svg{width:100%;height:auto;display:block}
      引入前过了四道检查：npm 官方来源、sha512 与官方 integrity 一致、Defender 无威胁、gzip 文件类型。 -->
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
 <script src="/vendor/katex/katex.min.js" defer></script>
+<script src="/reading-sync.js"></script>
 </head>
 <body>
 
@@ -1014,6 +1043,11 @@ svg{width:100%;height:auto;display:block}
         <p class="note" style="margin:0">切换至本栏后开始解析。</p>
       </div>
       <div class="foot" id="qa-foot">
+        <div class="qa-tools">
+          <span class="note" id="qa-history-note">追问会带入最近 4 轮上文</span>
+          <label class="qa-review" title="额外请求一次模型，检查已定位的引文能否支撑结论"><input type="checkbox" id="qa-review">语义复核</label>
+          <button class="btn" id="qa-clear" type="button" aria-label="开启新对话并清空上文" disabled>新对话</button>
+        </div>
         <div class="composer">
           <input id="qa-input" aria-label="向这篇论文提问" placeholder="问这篇论文的任何细节…">
           <button class="send" id="qa-send" aria-label="发送问题">↑</button>
@@ -1053,7 +1087,8 @@ svg{width:100%;height:auto;display:block}
       <button class="btn primary" id="cmp-run">翻译这一段</button>
       <button class="iconbtn" id="cmp-export">导出 Markdown</button>
       <button class="iconbtn" id="cmp-sync" aria-pressed="true"
-              title="两侧同步滚动：拖一边，另一边按比例跟随">联动滚动 开</button>
+              title="按段落联动，悬停高亮，点击段落定位另一侧">联动滚动 开</button>
+      <button class="iconbtn" id="cmp-source">回到原文</button>
       <div class="spacer"></div>
       <span class="sub" id="cmp-state" role="status" aria-live="polite" style="margin:0"></span>
     </div>
@@ -1062,6 +1097,9 @@ svg{width:100%;height:auto;display:block}
         <h5>ENGLISH · 原文</h5>
         <div id="cmp-en"><p class="note">选择一篇文献后即显示原文；译文按段落逐条对齐。</p></div>
       </div>
+      <div id="cmp-divider" role="separator" tabindex="0" aria-label="调整原文栏宽度"
+           aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" aria-orientation="vertical"
+           title="拖动或使用左右键调整宽度，双击复原"></div>
       <div class="card pane">
         <h5>中文 · 译文 <span class="chip" id="cmp-model" hidden></span></h5>
         <div id="cmp-zh"><p class="note">点击「翻译这一段」。公式、代码与变量名保留英文。</p></div>
@@ -1129,7 +1167,11 @@ svg{width:100%;height:auto;display:block}
 
     <div class="side">
       <div class="card rank">
-        <h4>库内论文影响力</h4>
+        <h4>库内论文排序</h4>
+        <div class="graph-metrics">
+          <button type="button" data-metric="rank" aria-pressed="true">基石论文</button>
+          <button type="button" data-metric="betweenness" aria-pressed="false">桥梁论文</button>
+        </div>
         <p class="note" id="graph-rank-note">PageRank · 只算库内论文之间的引用</p>
         <div class="bars" id="graph-bars"></div>
       </div>
@@ -1690,9 +1732,7 @@ svg{width:100%;height:auto;display:block}
     codeStatus: null, repoChecking: '',
   };
 
-  // 中英对照的两侧是否联动滚动。放模块级而不是 state：它跟"当前文献"无关，
-  // 换一篇再回来应该保持用户上次的选择。
-  const SPLIT = { on: true };
+  const bindReading = window.ReadingSync.attach(document.querySelector('#view-compare .split'));
 
   // ---------------------------------------------------------------- 基础
 
@@ -1836,6 +1876,7 @@ svg{width:100%;height:auto;display:block}
   /** 删掉的正好是阅读器里那篇：把阅读器和问答一起清空，别留着指向已删文档的状态。 */
   function clearReader() {
     state.paper = null;
+    resetQaHistory();
     state.chunks = [];
     state.chunk = null;
     state.refs = [];
@@ -2962,9 +3003,18 @@ svg{width:100%;height:auto;display:block}
     if (location.hash !== target) history.replaceState(null, '', target);
   }
 
+  let pendingPaper;
   async function openPaper(id) {
+    pendingPaper?.abort();
+    const request = new AbortController();
+    pendingPaper = request;
+    QSTREAM.abort?.abort();
+    QSTREAM.abort = null;
+    stopQaTick();
+    $('qa-send').disabled = true;
     // 换文献：上一份的图表清单、计数和"还没解析"标记都得一起清掉，
     // 否则切到图表栏看到的是别人的表
+    resetQaHistory();          // 多轮上文按文献隔离：换了论文就清空
     state.codeStatus = null;
     state.repoChecking = '';
     state.visuals = null;
@@ -2978,8 +3028,13 @@ svg{width:100%;height:auto;display:block}
     $('visual-body').replaceChildren(el('p', { class: 'note', style: 'margin:0' },
       '切换至本栏后开始解析。'));
     try {
-      state.paper = await api(`/papers/${id}`);
-      state.chunks = await api(`/papers/${id}/chunks`);
+      const [paper, chunks] = await Promise.all([
+        api(`/papers/${id}`, {signal: request.signal}),
+        api(`/papers/${id}/chunks`, {signal: request.signal}),
+      ]);
+      if (request.signal.aborted) return;
+      state.paper = paper;
+      state.chunks = chunks;
       state.chunk = state.chunks[0] || null;
       renderPaperPicker();
       renderOutline();
@@ -2995,7 +3050,9 @@ svg{width:100%;height:auto;display:block}
       );
       syncReaderHash();          // 地址栏换成可分享的 #reader/<id>
     } catch (err) {
-      showNote(`打开文献失败：${err.message}`, 'error');
+      if (!request.signal.aborted) showNote(`打开文献失败：${err.message}`, 'error');
+    } finally {
+      if (pendingPaper === request) { pendingPaper = null; $('qa-send').disabled = false; }
     }
   }
 
@@ -3777,7 +3834,22 @@ svg{width:100%;height:auto;display:block}
   function narrowNote(data) {
     const cand = data.candidate_chunks || 0;
     const all = data.corpus_chunks || 0;
-    return cand && all && cand < all ? `（章节粗筛 ${cand}/${all}）` : '';
+    const path = [data.dense_channel ? 'BM25 + 向量' : 'BM25'];
+    const reason = {
+      precise: '按题型优先匹配原词', warming: '已请求后台构建向量索引',
+      busy: '索引队列已满', too_large: '长文档走词法检索',
+      failed: '向量查询失败，已回退', unavailable: '向量索引不可用',
+    }[data.dense_status];
+    if (!data.dense_channel && reason) path.push(reason);
+    if (data.contextual) path.push('上文辅助');
+    if (cand && all && cand < all) path.push(`章节粗筛 ${cand}/${all}`);
+    return ' · ' + path.join(' · ');
+  }
+
+  function qaBadge(stats = {}) {
+    if (stats.unsupported) return '拦截 ' + stats.unsupported + ' 条';
+    if (stats.weak) return '待确认 ' + stats.weak + ' 条';
+    return stats.supported ? '已溯源' : '证据不足';
   }
 
   function verifyLine(stats, evidenceCount = 0) {
@@ -3830,9 +3902,10 @@ svg{width:100%;height:auto;display:block}
         );
       } else {
         block.append(el('p', { style: 'margin:0 0 var(--sp-2)' }, richText(c.text)));
-        if (c.status === 'weak') {
-          block.append(el('div', { class: 'note', style: 'margin:0 0 6px' },
-            '模糊命中，原文需人工确认'));
+        if (c.status === 'weak' || c.reason?.includes('；')) {
+          const color = c.status === 'weak' || c.reason?.includes('未完成') ? 'warn-ink' : 'ink-3';
+          block.append(el('div', { class: 'note', style: 'margin:0 0 6px;color:var(--' + color + ')' },
+            (c.status === 'weak' ? '待确认 · ' : '') + (c.reason || '请核对原文')));
         }
         c.anchors.forEach((a) => block.append(anchorBlock(a)));
       }
@@ -3872,6 +3945,64 @@ svg{width:100%;height:auto;display:block}
      草稿区明写"未校验、正在生成"，claims 一到就整块换成带坐标的正式结论。 */
 
   const QSTREAM = { abort: null };
+
+  /* 多轮追问只保存在前端内存里，不上服务端：切换论文清空，最多最近 4 轮。
+     history 只在追问时随请求带上；没有 history 的请求与单轮版本完全一致。 */
+  const QA_HISTORY = { paperId: '', turns: [] };
+  const QA_HISTORY_MAX = 4;
+  const QA_HISTORY_ANSWER_MAX = 800;
+
+  function updateQaHistoryUi() {
+    const n = QA_HISTORY.turns.length;
+    const note = $('qa-history-note');
+    if (note) {
+      note.textContent = n
+        ? `追问会带入最近 ${n} 轮上文（最多 ${QA_HISTORY_MAX} 轮）`
+        : `追问会带入最近 ${QA_HISTORY_MAX} 轮上文`;
+    }
+    const clear = $('qa-clear');
+    if (clear) clear.disabled = n === 0;
+  }
+
+  function resetQaHistory(paperId = '') {
+    QA_HISTORY.paperId = paperId || '';
+    QA_HISTORY.turns = [];
+    updateQaHistoryUi();
+  }
+
+  function qaHistorySnapshot(paperId) {
+    if (!paperId || QA_HISTORY.paperId !== paperId) return [];
+    return QA_HISTORY.turns.map((t) => ({ question: t.question, answer: t.answer }));
+  }
+
+  function rememberQaTurn(paperId, question, answer) {
+    const q = String(question || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (!paperId || !q || !answer) return;
+    if (QA_HISTORY.paperId !== paperId) {
+      QA_HISTORY.paperId = paperId;
+      QA_HISTORY.turns = [];
+    }
+    const a = String(answer || '').replace(/\s+/g, ' ').trim().slice(0, QA_HISTORY_ANSWER_MAX);
+    QA_HISTORY.turns.push({ question: q, answer: a });
+    if (QA_HISTORY.turns.length > QA_HISTORY_MAX) {
+      QA_HISTORY.turns.splice(0, QA_HISTORY.turns.length - QA_HISTORY_MAX);
+    }
+    updateQaHistoryUi();
+  }
+
+  function qaAnswerSummary(claims) {
+    return (claims || [])
+      .filter((c) => c && c.status === 'supported' && c.text)
+      .map((c) => String(c.text).trim())
+      .filter(Boolean)
+      .join('；');
+  }
+
+  function qaPayload(question, history) {
+    const payload = { question, k: 6, review_support: $('qa-review').checked };
+    if (history && history.length) payload.history = history;
+    return payload;
+  }
 
   /** 把 SSE 字节流切成帧；返回 [已完整帧, 剩余半截]。 */
   function sseSplit(buf) {
@@ -3976,8 +4107,10 @@ svg{width:100%;height:auto;display:block}
         );
       } else {
         block.append(el('p', { style: 'margin:0 0 var(--sp-2)' }, richText(c.text)));
-        if (c.status === 'weak') {
-          block.append(el('div', { class: 'note', style: 'margin:0 0 6px' }, '模糊命中，原文需人工确认'));
+        if (c.status === 'weak' || c.reason?.includes('；')) {
+          const color = c.status === 'weak' || c.reason?.includes('未完成') ? 'warn-ink' : 'ink-3';
+          block.append(el('div', { class: 'note', style: 'margin:0 0 6px;color:var(--' + color + ')' },
+            (c.status === 'weak' ? '待确认 · ' : '') + (c.reason || '请核对原文')));
         }
         (c.anchors || []).forEach((a) => block.append(anchorBlock(a)));
       }
@@ -3989,16 +4122,19 @@ svg{width:100%;height:auto;display:block}
   }
 
   /** 兜底：流式不可用（浏览器/代理吞掉 SSE）时退回一次性接口。 */
-  async function askOnce(question, body) {
-    const data = await api(`/papers/${state.paper.id}/qa`, {
+  async function askOnce(question, body, paperId, history, signal) {
+    const data = await api(`/papers/${paperId}/qa`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, k: 6 }),
+      body: JSON.stringify(qaPayload(question, history)),
+      signal,
     });
-    $('qa-chip').textContent = data.stats.unsupported
-      ? `拦截 ${data.stats.unsupported} 条`
-      : '已溯源';
+    if (signal.aborted || state.paper?.id !== paperId) return;
+    $('qa-chip').textContent = qaBadge(data.stats);
     renderAnswer(data);
+    if (state.paper && state.paper.id === paperId) {
+      rememberQaTurn(paperId, question, qaAnswerSummary(data.claims));
+    }
     return data;
   }
 
@@ -4015,6 +4151,9 @@ svg{width:100%;height:auto;display:block}
     const question = input.value.trim();
     if (!question || !state.paper) return;
 
+    const paperId = state.paper.id;
+    const history = qaHistorySnapshot(paperId);
+    if (pendingPaper) return;
     const btn = $('qa-send');
     btn.disabled = true;
     stopQaTick();
@@ -4032,17 +4171,22 @@ svg{width:100%;height:auto;display:block}
     if (QSTREAM.abort) QSTREAM.abort.abort();
     const ctrl = new AbortController();
     QSTREAM.abort = ctrl;
+    let draftFrame = 0;
 
     const acc = { hits: [], claims: [], stats: {}, tookMs: 0, raw: '', done: false };
 
     try {
-      const res = await fetch(`${API}/papers/${state.paper.id}/qa/stream`, {
+      const res = await fetch(`${API}/papers/${paperId}/qa/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, k: 6 }),
+        body: JSON.stringify(qaPayload(question, history)),
         signal: ctrl.signal,
       }).catch((err) => { throw friendlyNetError(err); });
-      if (!res.ok || !res.body) { await askOnce(question, body); return; }
+      if (res.status === 429) {
+        const wait = res.headers.get('Retry-After');
+        throw new Error(wait ? `请求较多，请在 ${wait} 秒后重试。` : '请求较多，请稍后重试。');
+      }
+      if (!res.ok || !res.body) { await askOnce(question, body, paperId, history, ctrl.signal); return; }
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -4051,6 +4195,7 @@ svg{width:100%;height:auto;display:block}
 
       for (;;) {
         const { value, done } = await reader.read();
+        if (ctrl.signal.aborted) return;
         if (done) break;
         buf += decoder.decode(value, { stream: true });
         let frames;
@@ -4075,11 +4220,21 @@ svg{width:100%;height:auto;display:block}
           } else if (ev.event === 'token') {
             stopQaTick();   // 有 token 落下就换成草稿，秒表留着会写进已经摘掉的节点
             acc.raw += p.text || '';
-            renderDraft(body, question, acc.raw, acc.hits);
+            if (!draftFrame) draftFrame = requestAnimationFrame(() => {
+              draftFrame = 0;
+              if (!ctrl.signal.aborted) renderDraft(body, question, acc.raw, acc.hits);
+            });
+          } else if (ev.event === 'review') {
+            cancelAnimationFrame(draftFrame);
+            draftFrame = 0;
+            $('qa-chip').textContent = `语义复核中 · ${p.count} 条`;
           } else if (ev.event === 'claims') {
             acc.claims = p.claims || [];
             acc.stats = p.stats || {};
           } else if (ev.event === 'done') {
+            acc.contextual = p.contextual;
+            acc.dense_channel = p.dense_channel;
+            acc.dense_status = p.dense_status;
             acc.tookMs = p.took_ms || 0;
             acc.scanned = Boolean(p.scanned);
             // 两级检索的过程量：只有真的走了章节粗筛，后端才给非零值
@@ -4113,10 +4268,11 @@ svg{width:100%;height:auto;display:block}
           '连接在收到结束事件前中断 —— 上述结论不完整。'));
         return;
       }
-      $('qa-chip').textContent = acc.stats.unsupported
-        ? `拦截 ${acc.stats.unsupported} 条`
-        : '已溯源';
+      $('qa-chip').textContent = qaBadge(acc.stats);
       renderStreamFinal(question, acc);
+      if (state.paper && state.paper.id === paperId) {
+        rememberQaTurn(paperId, question, qaAnswerSummary(acc.claims));
+      }
     } catch (err) {
       if (err.name === 'AbortError') return;   // 用户自己发起了新的一问
       $('qa-chip').textContent = '失败';
@@ -4125,9 +4281,12 @@ svg{width:100%;height:auto;display:block}
         el('p', { class: 'note', style: 'color:var(--warn-ink)' }, `问答失败：${err.message}`),
       );
     } finally {
-      stopQaTick();
-      if (QSTREAM.abort === ctrl) QSTREAM.abort = null;
-      btn.disabled = false;
+      cancelAnimationFrame(draftFrame);
+      if (QSTREAM.abort === ctrl) {
+        stopQaTick();
+        QSTREAM.abort = null;
+        btn.disabled = Boolean(pendingPaper);
+      }
     }
   }
 
@@ -4260,9 +4419,9 @@ svg{width:100%;height:auto;display:block}
   // ---------------------------------------------------------------- 中英对照
   /* 原文永远立刻显示（本地已有，不花钱）；译文才走大模型，且按 (文献, 块) 缓存。
      段落按空行切，两栏同序同段数 —— 对齐靠索引，不靠滚动同步。 */
-  const CMP = { paperId: null, chunks: [], idx: 0, data: null, cache: new Map(), busy: false };
+  const CMP = { paperId: null, chunks: [], idx: 0, data: null, cache: new Map(), request: null, load: null };
 
-  const splitParas = (text) => text.split(/\n{2,}/)
+  const splitParas = (text) => text.split(/\n\s*\n/)
     .map((s) => s.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
 
   function fillCmpPapers() {
@@ -4332,26 +4491,36 @@ svg{width:100%;height:auto;display:block}
       nodes.push(el('p', { class: 'note', style: 'margin:var(--sp-3) 0 0' },
         '模型返回的段数与原文不符，仅提交对齐成功的部分。'));
     }
-    box.replaceChildren(...nodes);   // replaceChildren 不会像 el() 那样跳过 null
+    box.replaceChildren(...nodes);
+    bindReading();
   }
 
   async function translateChunk({ auto = false } = {}) {
-    if (CMP.busy || !CMP.paperId) return;
+    if (!CMP.chunks.length || !CMP.paperId) return;
+    CMP.request?.abort();
+    const request = new AbortController();
+    CMP.request = request;
+    $('cmp-model').hidden = true;
     const key = `${CMP.paperId}:${CMP.idx}`;
     if (CMP.cache.has(key)) {
+      CMP.request = null;
       CMP.data = CMP.cache.get(key);
       renderCompareZh();
       $('cmp-state').textContent = '已缓存，不再调用大模型';
       return;
     }
-    CMP.busy = true;
+    CMP.data = null;
     const chunk = CMP.chunks.find((c) => c.index === CMP.idx);
     $('cmp-state').textContent = auto ? '逐段翻译中…' : '翻译中…';
     $('cmp-zh').replaceChildren(el('p', { class: 'note', style: 'margin:0' },
       '正在逐段翻译，公式与变量名保留英文…'));
     try {
-      const data = await api(`/papers/${CMP.paperId}/bilingual?chunk=${CMP.idx}`);
-      CMP.cache.set(key, data);
+      const data = await api(`/papers/${CMP.paperId}/bilingual?chunk=${CMP.idx}`, { signal: request.signal });
+      if (request.signal.aborted) return;
+      if (!data.degraded && data.paragraphs.some(p => p.zh)) {
+        CMP.cache.set(key, data);
+        if (CMP.cache.size > 80) CMP.cache.delete(CMP.cache.keys().next().value);
+      }
       CMP.data = data;
       renderCompareZh();
       // 状态行不能说谎：degraded 有两种 —— 一段都没翻成，或只翻了一部分。
@@ -4368,22 +4537,37 @@ svg{width:100%;height:auto;display:block}
         $('cmp-state').textContent += '（段数与原块不一致，已标出）';
       }
     } catch (err) {
+      if (request.signal.aborted) return;
       CMP.data = null;
       $('cmp-state').textContent = '翻译失败';
       $('cmp-zh').replaceChildren(el('p', { class: 'note', style: 'margin:0;color:var(--warn-ink)' },
         `译文接口不可用：${err.message}。原文仍可阅读。`));
     } finally {
-      CMP.busy = false;
+      if (CMP.request === request) CMP.request = null;
     }
   }
 
   async function openComparePaper(id) {
     if (!id) return;
+    CMP.load?.abort();
+    CMP.request?.abort();
+    const load = new AbortController();
+    CMP.load = load;
     CMP.paperId = id;
+    CMP.data = null;
+    CMP.chunks = [];
+    $('cmp-model').hidden = true;
+    for (const name of ['cmp-en','cmp-zh','cmp-chunk']) $(name).replaceChildren();
+    bindReading(true);
     $('cmp-state').textContent = '载入中…';
     try {
-      CMP.chunks = await api(`/papers/${id}/chunks`);
+      const chunks = await api(`/papers/${id}/chunks`, { signal: load.signal });
+      if (load.signal.aborted) return;
+      if (!chunks.length) { $('cmp-state').textContent = '没有可对照的段落'; return; }
+      CMP.chunks = chunks;
     } catch (err) {
+      if (load.signal.aborted) return;
+      CMP.paperId = null;
       $('cmp-state').textContent = '载入失败';
       return;
     }
@@ -4430,7 +4614,8 @@ svg{width:100%;height:auto;display:block}
     CMP.idx = Number(e.target.value);
     CMP.data = null;
     renderCompareEn();
-    $('cmp-zh').replaceChildren(el('p', { class: 'note' }, '点击「翻译这一段」，或等待自动翻译。'));
+    $('cmp-zh').replaceChildren();
+    bindReading(true);
     translateChunk({ auto: true });
   });
   $('cmp-run')?.addEventListener('click', () => translateChunk());
@@ -4443,7 +4628,7 @@ svg{width:100%;height:auto;display:block}
       return;
     }
     fillCmpPapers();
-    if (CMP.paperId) { fillCmpChunks(); return; }   // 已经载入过，不重复请求
+    if (CMP.paperId && CMP.paperId === $('cmp-paper').value) { fillCmpChunks(); return; }   // 已经载入过，不重复请求
     openComparePaper($('cmp-paper').value);
   }
 
@@ -4560,6 +4745,8 @@ svg{width:100%;height:auto;display:block}
       const ln = svgEl('line', {
         x1: x1.toFixed(1), y1: y1.toFixed(1), x2: ex.toFixed(1), y2: ey.toFixed(1), class: cls,
       });
+      ln.dataset.source = e.source;
+      ln.dataset.target = e.target;
       if (withArrow) ln.setAttribute('marker-end', 'url(#g-arrow)');
       const t = svgEl('title');
       t.textContent = `${a.label} → ${b.label}（${e.via === 'arxiv' ? '按 arXiv 号认出来' : '按标题认出来'}）`;
@@ -4740,27 +4927,40 @@ svg{width:100%;height:auto;display:block}
     }
   }
 
+  let rankMetric = 'rank';
+  document.querySelectorAll('.graph-metrics button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      rankMetric = btn.dataset.metric;
+      for (const b of btn.parentElement.children) b.setAttribute('aria-pressed', String(b === btn));
+      if (GRAPH.data) renderRankBars(GRAPH.data);
+    });
+  });
+
   function renderRankBars(g) {
     const box = $('graph-bars');
     box.replaceChildren();
-    const papers = g.nodes.filter((n) => n.kind === 'paper');
+    const bridge = rankMetric === 'betweenness';
+    const papers = g.nodes.filter(n => n.kind === 'paper' && (!bridge || n.betweenness > 0))
+      .sort((a, b) => b[rankMetric] - a[rankMetric]);
+    $('graph-rank-note').textContent = bridge
+      ? '中介中心性 · 看哪些论文连接了更多库内最短引用路径。只列出得分大于零的论文。'
+      : 'PageRank · 仅统计库内论文之间的引用，合并同一论文的不同版本。';
     if (!papers.length) {
-      box.append(el('p', { class: 'note', style: 'margin:0' }, '库内暂无文献'));
+      box.append(el('p', { class: 'note' }, bridge ? '当前引用关系中没有桥梁节点。' : '库内暂无文献'));
       return;
     }
-    const max = Math.max(...papers.map((p) => p.rank), 1e-9);
+    const max = papers[0][rankMetric] || 1;
     papers.forEach((p) => {
       const row = clickable(el('div', { class: 'bar-row', style: 'cursor:pointer' },
         el('div', { class: 'nm' }, el('b', {}, shortLabel(p.label, 44)),
           el('span', { style: 'color:var(--ink-3)' }, ` · 被引 ${p.cited_by}`)),
         el('div', { class: 'bartrack' },
-          el('div', { class: 'barfill', style: `width:${Math.max(2, (p.rank / max) * 100).toFixed(1)}%` })),
-        el('div', { class: 'bar-val' }, p.rank.toFixed(3)),
+          el('div', { class: 'barfill', style: `width:${Math.max(2, (p[rankMetric] / max) * 100).toFixed(1)}%` })),
+        el('div', { class: 'bar-val' }, p[rankMetric] < 0.001 ? '<.001' : p[rankMetric].toFixed(3)),
       ), () => selectNode(p.id), `在引用图里选中 ${p.label}`);
       box.append(row);
     });
-    // 为什么库外文献不进排名：说清楚，别让人以为是漏算
-    $('graph-rank-note').textContent = 'PageRank · 仅统计库内论文之间的引用；库外文献无出边，计入后会使榜单失真';
+
   }
 
   /* 图谱解读是**规则**读出来的，不是让大模型编一段"领域综述"。
@@ -4780,11 +4980,11 @@ svg{width:100%;height:auto;display:block}
       lines.push(`库内 ${papers.length} 篇论文之间有 ${lib.length} 条引用，枢纽是《${shortLabel(top.label, 28)}》—— 被 ${top.cited_by} 篇引用（PageRank ${top.rank.toFixed(3)}）。`);
       const upstream = papers.filter((p) => p.cites === 0 && p.cited_by > 0);
       if (upstream.length) {
-        lines.push(`只被引用、自己不引用库内任何一篇的是 ${upstream.map((p) => `《${shortLabel(p.label, 20)}》`).join('、')}，是这条线的源头。`);
+        lines.push(`只被引用、自己不引用库内任何一篇的是 ${upstream.map((p) => `《${shortLabel(p.label, 20)}》`).join('、')}，位于当前库内引用链上游。`);
       }
       const downstream = papers.filter((p) => p.cited_by === 0 && p.cites > 0);
       if (downstream.length) {
-        lines.push(`只引用别人、还没被库内任何一篇引用的是 ${downstream.map((p) => `《${shortLabel(p.label, 20)}》`).join('、')}，是这条线最新的下游。`);
+        lines.push(`只引用别人、还没被库内任何一篇引用的是 ${downstream.map((p) => `《${shortLabel(p.label, 20)}》`).join('、')}，位于当前库内引用链下游。`);
       }
       const isolated = papers.filter((p) => p.cited_by === 0 && p.cites === 0);
       if (isolated.length) {
@@ -4842,22 +5042,39 @@ svg{width:100%;height:auto;display:block}
     const inn = g.edges.filter((e) => e.target === id).map((e) => byId.get(e.source)).filter(Boolean);
     const out = g.edges.filter((e) => e.source === id).map((e) => byId.get(e.target)).filter(Boolean);
 
+    const neighbors = new Set([id, ...inn.map(x => x.id), ...out.map(x => x.id)]);
+    document.querySelectorAll('#graph-canvas .gnode').forEach(node =>
+      node.classList.toggle('quiet', !neighbors.has(node.dataset.id)));
+    document.querySelectorAll('#graph-canvas line[data-source]').forEach(line => {
+      const active = line.dataset.source === id || line.dataset.target === id;
+      line.classList.toggle('active', active);
+      line.classList.toggle('quiet', !active);
+    });
     const box = $('graph-detail');
     box.replaceChildren();
     box.append(el('div', { style: 'font-size:var(--fs-sm);color:var(--ink-1);font-weight:560;line-height:1.5' }, n.label));
     const meta = [
       n.year,
       n.kind === 'paper' ? `库内 · PageRank ${n.rank.toFixed(3)}` : '库外文献',
+      n.kind === 'paper' ? '中介 ' + Number(n.betweenness || 0).toFixed(4) : '',
       `被 ${n.cited_by} 篇引用`,
       n.kind === 'paper' ? `引用库内 ${n.cites} 篇` : '',
     ].filter(Boolean);
     box.append(el('div', { class: 'note', style: 'margin:4px 0 8px' }, meta.join(' · ')));
-    if (inn.length) {
-      box.append(el('div', { class: 'note' }, `被引用：${inn.map((x) => `《${shortLabel(x.label, 22)}》`).join('、')}`));
+    for (const [label, nodes] of [['引用本文', inn], ['本文引用', out]]) {
+      if (!nodes.length) continue;
+      const group = el('details', {}, el('summary', { class: 'note' }, label + ' · ' + nodes.length));
+      group.open = nodes.length < 4;
+      for (const x of nodes) group.append(el('button', { type: 'button', class: 'path-link',
+        title: x.label, on: { click: () => selectNode(x.id) } }, shortLabel(x.label, 44)));
+      box.append(group);
     }
-    if (out.length) {
-      box.append(el('div', { class: 'note', style: 'margin-top:4px' }, `引用：${out.map((x) => `《${shortLabel(x.label, 22)}》`).join('、')}`));
-    }
+    box.append(el('button', { type: 'button', class: 'btn', style: 'margin:10px 6px 0 0',
+      on: { click: () => {
+        GRAPH.selected = null;
+        renderGraph(g);
+        box.textContent = '点击图中节点查看详情';
+      }} }, '恢复全图'));
     if (n.kind === 'paper' && n.paper_ids.length) {
       const newest = n.paper_ids[n.paper_ids.length - 1];
       box.append(el('button', {
@@ -6109,14 +6326,16 @@ svg{width:100%;height:auto;display:block}
       ? data.future.map((f) => el('div', { style: 'margin-bottom:11px' },
         el('div', { style: 'display:flex;gap:6px;align-items:center;margin-bottom:4px;flex-wrap:wrap' },
           el('span', { class: 'chip', style: f.status === 'solved' ? 'color:var(--ink-3)' : '' },
-            f.status === 'solved' ? '模型判断：已被解决' : '待探索'),
+            !f.evidence.length ? '缺少编号证据' : (f.status === 'solved' ? '模型判断：已覆盖' : '待探索')),
           f.merged > 1 ? el('span', { class: 'chip', title: '同方向条目已在服务端合并' },
             `合并 ${f.merged} 条`) : null,
           ...f.evidence.map((n) => el('button', {
             class: 'cmark', type: 'button', on: { click: () => flashRef('rv-refs', n) },
           }, `[${n}]`))),
         el('div', { style: 'font-size:var(--fs-sm);line-height:1.6' }, f.idea),
-        f.why ? el('div', { class: 'note', style: 'margin-top:2px' }, `依据：${f.why}`) : ''))
+        f.why ? el('div', { class: 'note', style: 'margin-top:2px' }, `依据：${f.why}`) : '',
+        f.variants?.length ? el('details', { class: 'note' }, el('summary', {}, '复查合并前的表述'),
+          ...f.variants.map(text => el('p', {}, text))) : null))
       : [el('p', { class: 'note', style: 'margin:0' }, '未提炼出未来方向（本次未取得 Future Work 段落）。')]));
   }
 
@@ -6181,14 +6400,15 @@ svg{width:100%;height:auto;display:block}
     }
     // 计划和轨迹是两份数据：计划列了 5 步、实际只跑了 1 步时，
     // "哪几步真跑了"不该让读者去下方轨迹里比对编号。有轨迹记录的就是执行过的。
-    const seen = new Map((trace || []).map((t) => [t.step, t]));
+    const seen = new Map((trace || []).map((t) => [t.plan_id ?? t.step, t]));
     box.replaceChildren(
       el('ol', { class: 'plan' }, ...steps.map((s) => {
         const ran = seen.get(s.id);
         // 工具快于 1 毫秒时 took_ms 取整成 0，写成「已执行 · 0 ms」像坏了一样
         const mark = !trace ? ''
           : ran && !ran.dropped_reason
-            ? el('span', { class: 'mark done' }, ran.took_ms ? `已执行 · ${ran.took_ms} ms` : '已执行')
+            ? el('span', { class: ran.ok ? 'mark done' : 'mark' },
+              (ran.ok ? '成功' : '失败') + (ran.took_ms ? ' · ' + ran.took_ms + ' ms' : ''))
             : el('span', { class: 'mark' }, ran ? '未执行' : '跳过');
         return el('li', { class: trace && !ran ? 'skipped' : '' },
           el('span', { class: 'n' }, String(s.id)),
@@ -6197,11 +6417,16 @@ svg{width:100%;height:auto;display:block}
               el('span', { class: 't' }, s.tool),
               el('span', { class: 'a', style: 'margin-left:8px' }, argsLine(s.args)),
               s.dropped_reason ? el('span', { class: 'drop' }, ` · 已丢弃：${s.dropped_reason}`) : ''),
-            s.why ? el('div', { class: 'why' }, s.why) : ''),
+            s.why ? el('div', { class: 'why' }, s.why) : '',
+            el('div', { class: 'why', style: 'color:var(--s1-ink)' }, [
+              s.depends_on?.length ? '依赖 ' + s.depends_on.map(n => '#' + n).join('、') : '',
+              ran?.batch ? '执行批次 ' + ran.batch : (s.parallel_group ? '并行组 ' + Math.abs(s.parallel_group) : ''),
+              ran?.dropped_reason || '',
+            ].filter(Boolean).join(' · '))),
           mark);
       })),
       ...(notes && notes.length
-        ? [el('p', { class: 'note', style: 'margin:12px 0 0' }, `服务端说明：${notes.join('；')}`)]
+        ? [el('p', { class: 'note', style: 'margin:12px 0 0' }, notes.join(' '))]
         : []),
     );
   }
@@ -6214,7 +6439,7 @@ svg{width:100%;height:auto;display:block}
     }
     box.replaceChildren(el('div', { class: 'trace' }, ...trace.map((t) => el('div',
       { class: `trow${t.ok ? '' : ' bad'}` },
-      el('span', { class: 't' }, `#${t.step} ${t.tool}`),
+      el('span', { class: 't' }, `${t.step ? "#" + t.step : "跳过"} ${t.tool}${t.step && t.plan_id === 0 ? " · 追加" : ""}`),
       el('span', { class: 'obs' },
         t.dropped_reason ? `未执行：${t.dropped_reason}` : (t.observation_preview || '').slice(0, 160)),
       // 0 ms 是"快到取整成 0"，写 0 像没测
@@ -6222,11 +6447,34 @@ svg{width:100%;height:auto;display:block}
     ))));
   }
 
+  function renderPaperRanking(step) {
+    const bridge = step.args?.metric === 'betweenness';
+    const metric = bridge ? '中介中心性' : 'PageRank';
+    return el('section', { class: 'ag-ranking' },
+      el('strong', {}, (bridge ? '桥梁论文' : '基石论文') + ' · 库内' + metric),
+      ...step.ranked_papers.map((paper, i) => {
+        const id = paper.paper_ids.at(-1);
+        const score = bridge ? paper.betweenness : paper.rank;
+        const row = el('div', { class: 'refrow', 'data-paper': id },
+          el('span', { class: 'k' }, String(i + 1).padStart(2, '0')),
+          el('span', {}, paper.label,
+            el('span', { class: 'raw' }, '库内被引 ' + paper.cited_by + ' 次 · 打开原文 ↗')),
+          el('span', { class: 'rank-value' }, score.toFixed(5)));
+        return clickable(row, () => jumpToPaper(id, 1),
+          '打开原文 ' + paper.label + '，' + metric + ' ' + score.toFixed(5));
+      }));
+  }
+
   function renderAgentAnswer(out) {
     const body = $('ag-answer');
     const ev = $('ag-evidence');
     const parts = [];
-    if (!out.answer) {
+    const calls = (out.trace || []).filter(t => t.step > 0);
+    const rankings = calls.filter(t => t.ok && t.tool === 'find_main_papers' && t.ranked_papers?.length);
+    const onlyOfflineRanks = out.plan?.degraded && rankings.length && rankings.length === calls.length;
+    if (onlyOfflineRanks) {
+      parts.push(el('p', { class: 'note' }, '以下为本地图谱的计算结果，点击论文可打开阅读器。'));
+    } else if (!out.answer) {
       parts.push(el('p', { class: 'note', style: 'margin:0' },
         out.degraded
           ? '大模型本次不可用：计划与执行均退化为规则版，下方仅有工具观测，未生成结论。'
@@ -6235,9 +6483,10 @@ svg{width:100%;height:auto;display:block}
       parts.push(el('p', { style: 'margin:0 0 12px;font-size:var(--fs-sm);line-height:1.7;white-space:pre-wrap' },
         out.answer));
     }
-    if (out.degraded) {
+    parts.push(...rankings.map(renderPaperRanking));
+    if (out.degraded && !out.notes?.length) {
       parts.push(el('p', { class: 'note', style: 'color:var(--warn-ink);margin:0' },
-        `降级说明：${(out.notes || []).join('；') || '大模型不可用，只保留了工具观测。'}`));
+        '模型不可用，仅展示工具返回的结果。'));
     }
     body.replaceChildren(...parts);
 
@@ -6251,7 +6500,7 @@ svg{width:100%;height:auto;display:block}
       el('span', { class: 'raw', style: 'display:block;margin-top:4px' }, `“${e.quote}”`)),
       () => jumpToPaper(e.paper_id, e.page), `打开原文：${e.title} 第 ${e.page} 页`))
       : [el('p', { class: 'note', style: 'margin:0' },
-        '本次结论未关联原文段落 —— 可能来自图谱统计或元信息，无需引用正文。')]));
+        rankings.length ? '以上排名依据库内引用关系计算，没有关联原文段落。' : '本次结果没有关联原文段落。')]));
   }
 
   async function runAgent(mode) {
@@ -6275,8 +6524,14 @@ svg{width:100%;height:auto;display:block}
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ task }),
         });
-      renderPlan(out.steps || (out.plan && out.plan.steps), out.notes,
-        mode === 'run' ? out.trace : null);
+      const plan = out.plan || out;
+      renderPlan(plan.steps, out.notes, mode === 'run' ? out.trace : null);
+      const calls = (out.trace || []).filter(t => t.step > 0);
+      const batches = new Set(calls.map(t => t.batch).filter(Boolean));
+      const info = [plan.role_title || plan.role || '通用'];
+      if (plan.role_keyword) info.push('匹配“' + plan.role_keyword + '”');
+      if (batches.size) info.push(batches.size + ' 批执行，' + calls.length + ' 次调用');
+      $('ag-plan-out').prepend(el('div', { class: 'note', style: 'color:var(--s1-ink);margin:0 0 12px' }, info.join(' · ')));
       if (mode === 'run') {
         renderTrace(out.trace);
         renderAgentAnswer(out);
@@ -6289,7 +6544,7 @@ svg{width:100%;height:auto;display:block}
         $('ag-evidence').replaceChildren();
       }
       stopTick();
-      $('ag-state').textContent = out.degraded ? '完成（大模型不可用，已降级）' : '完成';
+      $('ag-state').textContent = out.degraded ? '完成（已降级）' : '完成';
     } catch (err) {
       stopTick();
       $('ag-state').textContent = '';
@@ -6308,34 +6563,16 @@ svg{width:100%;height:auto;display:block}
   $('tab-refs')?.addEventListener('click', () => setSideTab('refs'));
   $('tab-visual')?.addEventListener('click', () => setSideTab('visual'));
 
-  /* ---------------------------------------------------------- 中英联动滚动
-
-     两侧高度几乎必然不等（英文一段长，中文一段短），所以按**比例**映射，
-     而不是对齐像素：对齐像素的话，滚到中段中文那侧就已经到底了。
-
-     防回弹用的是"屏蔽下一次事件"的 WeakSet：程序设置 scrollTop 会触发对方
-     的 scroll 事件，如果不挡，A 推 B、B 又推回 A，两侧会像拨浪鼓一样抖。 */
-  const comparePanes = [...document.querySelectorAll('#view-compare .split > .pane')];
-  const syncGuard = new WeakSet();
-
-  function linkScroll(e) {
-    if (comparePanes.length !== 2 || !SPLIT.on) return;
-    const from = e.currentTarget;
-    if (syncGuard.has(from)) { syncGuard.delete(from); return; }
-    const to = from === comparePanes[0] ? comparePanes[1] : comparePanes[0];
-    const span = from.scrollHeight - from.clientHeight;
-    const ratio = span > 0 ? from.scrollTop / span : 0;
-    if (!span) return;
-    syncGuard.add(to);
-    to.scrollTop = ratio * (to.scrollHeight - to.clientHeight);
-  }
-
-  comparePanes.forEach((p) => p.addEventListener('scroll', linkScroll, { passive: true }));
-
-  $('cmp-sync')?.addEventListener('click', (e) => {
-    SPLIT.on = !SPLIT.on;
-    e.currentTarget.setAttribute('aria-pressed', String(SPLIT.on));
-    e.currentTarget.textContent = `联动滚动 ${SPLIT.on ? '开' : '关'}`;
+  $('cmp-source').addEventListener('click', async () => {
+    const { paperId, idx } = CMP;
+    if (!paperId || !CMP.chunks.length) return;
+    if (state.paper?.id !== paperId) await openPaper(paperId);
+    if (state.paper?.id !== paperId) return;
+    const hit = state.chunks.find(c => c.index === idx);
+    if (!hit) { $('cmp-state').textContent = '原文段落已变化，请重新选择文献'; return; }
+    goTo('reader');
+    renderChunk(hit);
+    syncOutline(hit);
   });
 
   $('arx-run')?.addEventListener('click', runArxiv);
@@ -6476,6 +6713,21 @@ svg{width:100%;height:auto;display:block}
   $('ver-old')?.addEventListener('change', () => { $('ver-state').textContent = ''; });
   $('ver-new')?.addEventListener('change', () => { $('ver-state').textContent = ''; });
   $('qa-send')?.addEventListener('click', ask);
+  // 新对话：只清前端上文并重置面板；后端无状态，不发送任何删除请求
+  $('qa-clear')?.addEventListener('click', () => {
+    if (!state.paper) return;
+    if (QSTREAM.abort) { QSTREAM.abort.abort(); QSTREAM.abort = null; }
+    stopQaTick();
+    const send = $('qa-send');
+    if (send) send.disabled = false;
+    resetQaHistory();
+    $('qa-chip').textContent = '未提问';
+    $('qa-body').replaceChildren(
+      el('p', { class: 'note', style: 'margin:0' },
+        `已开启新对话。可就《${state.paper.title}》的任意细节提问，结论均回原文核验。`),
+      qaEgRow(),
+    );
+  });
   // 示例问题：点一下把文字填进输入框并聚焦，**不自动发送** ——
   // 自动发等于替用户决定问什么，而"该问什么"正是这套系统要帮他想的部分。
   // 用事件委托而不是逐个数：打开文献后问答区会整体重画，绑定在旧节点上的监听会一起没掉。
@@ -6488,6 +6740,7 @@ svg{width:100%;height:auto;display:block}
   });
   // 初始空态也放一组（打开文献后由 openPaper 重画时再放一组）
   $('qa-body')?.append(qaEgRow());
+  updateQaHistoryUi();
   $('qa-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(); });
 
   /* 进视图的统一入口：导航点击、hashchange、方向键切 tab 最后都落到 activate()，
@@ -6639,8 +6892,10 @@ svg{width:100%;height:auto;display:block}
         );
       } else {
         block.append(el('p', { style: 'margin:0 0 var(--sp-2)' }, c.text));
-        if (c.status === 'weak') {
-          block.append(el('div', { class: 'note', style: 'margin:0 0 6px' }, '模糊命中，原文需人工确认'));
+        if (c.status === 'weak' || c.reason?.includes('；')) {
+          const color = c.status === 'weak' || c.reason?.includes('未完成') ? 'warn-ink' : 'ink-3';
+          block.append(el('div', { class: 'note', style: 'margin:0 0 6px;color:var(--' + color + ')' },
+            (c.status === 'weak' ? '待确认 · ' : '') + (c.reason || '请核对原文')));
         }
         (c.anchors || []).forEach((a) => block.append(crossAnchor(a)));
       }

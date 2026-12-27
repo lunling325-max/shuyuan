@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DIR = "完整作品文件链接/06-官方测试用例"
-DEFAULT_SERVER = "http://43.142.244.119"
+DEFAULT_SERVER = "http://127.0.0.1:8017"
 
 # 限流退避：一次上传计 3 个令牌、突发额度 20，重跑或并发时可能撞 429。
 MAX_RETRIES = 5
@@ -53,6 +53,11 @@ def _resolve_dir(raw: str) -> Path:
     from_cwd = Path.cwd() / folder
     if from_cwd.is_dir():
         return from_cwd.resolve()
+    # 解压参赛源码包后，官方样本与 shuyuan/ 并列。仅默认目录可自动匹配。
+    if raw == DEFAULT_DIR and not (ROOT / folder).is_dir():
+        sibling = ROOT.parent / folder.name
+        if sibling.is_dir():
+            return sibling.resolve()
     return (ROOT / folder).resolve()
 
 

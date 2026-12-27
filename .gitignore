@@ -39,6 +39,7 @@ Thumbs.db
 *.log
 tmp/
 .cache/
+backups/
 
 # ---- 本机/工具产物（不属于作品代码）----
 models/

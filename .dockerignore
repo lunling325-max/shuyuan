@@ -35,6 +35,13 @@ out
 *.log
 tmp
 
+# 本地评测缓存、备份和交付物不进入构建上下文
+build
+backups
+完整作品文件链接
+*.mp4
+*.zip
+
 # 文档与设计稿不参与镜像构建
 docs
 prototype

@@ -1,12 +1,28 @@
-# 科研助手 Agent
+# 溯源 · 科研助手 Agent
+
+**参赛信息**　个人赛作品，项目仓库由 [lunling325-max](https://github.com/lunling325-max/shuyuan) 维护。项目涵盖文献解析、检索与问答、阅读交互、图谱分析、Agent 编排和全栈部署。
 
 > 每条结论均可定位回原文精确位置的版本感知科研 Agent
 
 **在线演示**：<http://43.142.244.119/>（20 篇文献，含 541 页教材；不配置密钥也能用）。
-该地址打不开时（演示实例按周期续费），按下节「快速开始」在本机一条命令启动，功能一致。
+该地址打不开时（演示实例按周期续费），可按下节「快速开始」启动本地版本。演示实例与当前工作区可能处于不同版本。
 
 一句话 → 检索 → 生成 → **逐条核对回原文**：核对得上的结论带页码与坐标框返回，
 核对不上的直接拦下并说明原因。
+
+## 2026-12-27 本地版验收入口
+
+| 场景 | 操作与预期 |
+| --- | --- |
+| 确认引文能否支持结论 | 阅读器勾选“语义复核”再提问。已定位的结论会额外进行一次批量模型复核，疑点标为待确认。默认关闭。 |
+| 追问同一篇论文 | 先问“Transformer 使用多少个注意力头？”，再问“那它的每个头是多少维？”。检索可借用上轮问题，最终依据仍须定位到本轮原文。 |
+| 寻找桥梁论文 | 引用图谱切换“基石论文”和“桥梁论文”，沿节点详情查看引用关系。两榜分别使用库内 PageRank 和归一化中介中心性。 |
+| 核对规划执行 | 任务 Agent 输入“找桥梁论文和原文依据”。检查角色、执行批次、前置依赖和证据。无密钥时只执行可行的规则计划。 |
+| 中英对读 | 对照页拖动分隔条或用左右键调宽。悬停段落查看对应译文，点击“回到原文”打开当前块。 |
+
+无密钥时可在 Agent 中输入「列出基石论文和桥梁论文」。系统按提问顺序调用本地图谱，分别返回两榜的前 3 篇。图谱取自已导入的文献，缺少引用关系时桥梁榜可以为空。
+
+本地测试范围及限制见 [优化清单](docs/优化清单-2026-12-26.md) 和 [实验记录](docs/EXPERIMENTS.md)。历史评测和线上部署结果按各自记录日期引用。
 
 ## 快速开始
 
@@ -14,8 +30,9 @@
 机器上未安装 Python 亦可，uv 会自动选择一个可用的 Python 版本。
 
 ```bash
-git clone <本仓库> && cd <仓库目录>
-./scripts/dev.sh          # macOS / Linux / Git Bash
+git clone https://github.com/lunling325-max/shuyuan.git
+cd shuyuan
+bash scripts/dev.sh       # macOS / Linux / Git Bash
 .\scripts\dev.ps1         # Windows PowerShell
 ```
 
@@ -30,7 +47,9 @@ git clone <本仓库> && cd <仓库目录>
 
 ```bash
 cd apps/api && uv sync
-cp ../../.env.example ../../.env           # 里面填 DEEPSEEK_API_KEY
+if [ ! -e ../../.env ] && [ ! -L ../../.env ]; then
+  (umask 077 && cp -n ../../.env.example ../../.env)
+fi
 uv run uvicorn app.api.main:app --reload --port 8017
 ```
 
@@ -49,7 +68,7 @@ uv run uvicorn app.api.main:app --reload --port 8017
 
 - 界面右上角「＋ 上传 PDF」，一篇篇加；
 - 把 PDF 放进仓库根的 `pdf/`，服务启动后自动扫描该目录并在后台灌入（设 `PDF_AUTOLOAD=0` 可关闭）；
-- 手动执行 `uv run python scripts/seed_demo.py` 批量灌入，或用 `uv run python scripts/load_testcases.py` 导入官方用例。
+- 手动执行 `uv run python scripts/seed_demo.py` 批量灌入，或用 `uv run python scripts/load_testcases.py` 导入官方用例。默认上传到 `http://127.0.0.1:8017`，先用 `--dry-run` 核对目录和目标地址。若使用交付包，请将 `06-官方测试用例/` 保留在解压出的 `shuyuan/` 旁。
 
 手边一篇论文都没有的话，从 arXiv 下任意一篇 PDF 即可；演示里用的那份是
 `https://arxiv.org/pdf/1706.03762v7`（Transformer），扫描件对照用的是同一篇的
@@ -59,7 +78,7 @@ uv run uvicorn app.api.main:app --reload --port 8017
 
 - `/docs`　自动生成的 OpenAPI 文档
 - 演示深链：`/?paper=<文献 id>&ask=<问题>` 直接打开某篇并提问
-- Docker 部署：见下方「部署与运行（Docker）」，一条 `docker compose up --build -d`
+- Docker 部署见下方「部署与运行（Docker）」。Linux 首次启动前先准备可写的数据目录。
 
 ## 技术架构
 
@@ -68,7 +87,7 @@ uv run uvicorn app.api.main:app --reload --port 8017
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| 前端 | `apps/web/index.html`（单文件，无构建） | 11 个视图，原生 JS |
+| 前端 | `apps/web/index.html` 与 `reading-sync.js`（无构建） | 11 个视图，原生 JS |
 | 接口 | `apps/api/app/api/routers/` | 每块功能一个 `APIRouter`，共享注册表在 `deps.py` |
 | 解析 | `apps/api/app/parsing/` 与 `apps/api/app/reproducibility.py` | 切块、扫描件 OCR、表格 / 插图 / 公式还原、代码仓库链接抽取 |
 | 检索 | `apps/api/app/retrieval/` | BM25 + 单复数归并 + 检索词扩展 + RRF（向量通道可选） |
@@ -143,7 +162,8 @@ apps/api/app/
                registry.py     文档注册表（内容哈希去重，重启自动恢复）
                routers/        按功能拆分的 APIRouter：agent / dataviz / review /
                                stream / tools / translate
-apps/web/      index.html     单文件前端，直连上面的接口
+apps/web/      index.html     前端主入口，直连上面的接口
+               reading-sync.js 中英段落联动与分栏控制
 prototype/     mockup.html    设计稿（对照用，不接数据）
 ```
 
@@ -169,7 +189,7 @@ prototype/     mockup.html    设计稿（对照用，不接数据）
 | POST | `/api/papers/{id}/qa/stream` | 同一链路的 SSE 版本：`meta → queries → evidence → token* → claims → done`，失败只发 `error` 不发 `done` |
 | GET | `/api/papers/{id}/bilingual?chunk=N` | 某个块的中英逐段对照；大模型不可用或段数不符时 `degraded=true`，原文照常返回 |
 | GET | `/api/papers/{id}/compare/{other}` | 两版差异（谁新谁旧按 arXiv 版本号 → PDF 生成日期 → 上传时间判；`old` / `new` 各带 `code_links`）；`?summarize=false` 跳过中文归纳 |
-| GET | `/api/graph` | 引用图谱：节点 + 边 + 库内 PageRank + 归一化坐标；`?max_external=N` 控制库外文献数（夹在 0–60） |
+| GET | `/api/graph` | 引用图谱：节点 + 边 + 库内 PageRank、中介中心性与归一化坐标；`?max_external=N` 控制库外文献数（夹在 0–60） |
 | POST | `/api/copilot/outline` | 论文框架：全库检索 → 编号证据 → 框架；引用由服务端回填，模型编的编号直接丢弃 |
 | POST | `/api/review` | 综述 + Future Work：多查询扩展召回，参考文献表与目录页永不进证据；`future` 每条带 `merged`（服务端近重复合并条数） |
 | GET | `/api/recommend` | arXiv 最新提交 × 本地库相关性 × 开源代码的推荐，带逐条推荐理由；`?fresh=true` 绕过 15 分钟缓存 |
@@ -194,21 +214,32 @@ prototype/     mockup.html    设计稿（对照用，不接数据）
 - `retrieve`：只返回召回的证据块，**不依赖大模型成功** —— 断网/欠费时仍能演示检索
   （会尽力做检索词扩展，失败就退回原始问题）
 
-流式接口有一个必须说清的前提：`token` 发出去的是**未经校验**的模型原文
-（这条链路答案是 JSON，所以屏幕上先滚出来的是半截 JSON）。抗幻觉校验在流结束后
-才执行，结果通过 `claims` 覆盖展示，被拦下的条目带 `status=unsupported` 与原因。
-"流式渲染"不等于"流式也经过校验"。
+单篇问答可传入最近 4 轮 `history` 和可选 `review_support`。流式事件 `token` 仅供展示草稿，生成结束后核验引用。开启语义复核且有已定位结论时，先收到 `review`，再由 `claims` 返回结论、依据及状态。收到 `error` 时丢弃草稿。
 
 ## 测试
 
+**先做独立验收**　下列命令在本机随机端口启动临时服务，四份样本会经历导入、重复上传、重启与检索。扫描件从空缓存做 OCR，耗时较长。脚本禁用外部模型，退出后释放临时目录，现有文献库保持原样。可加 `--dir` 指向四份样本所在的目录。
+
 ```bash
-cd apps/api && uv run pytest -q     # 821 项
+uv run --project apps/api python scripts/verify_official.py
+```
+
+**运行后端回归**
+
+```bash
+cd apps/api && uv run pytest -q     # 本地含 17 份 PDF 时 890 项
 ```
 
 其中一部分用例要读真实的演示论文（`pdf/` 不进仓库，见 `.gitignore`，本轮 17 份约 65 MB；
 用例按文件名找，需要哪几个写在各测试模块顶部的路径常量里）。
 缺少这些文件时，相应用例自动 skip 并写明缺少的文件，不会整体失败；
-把 PDF 放进仓库根的 `pdf/` 之后是 **`821 passed`**（2026-12-21 实测）；干净克隆缺少 `pdf/` 时实测 453 passed / 368 skipped。
+2026-12-27 本机含全部 17 份样本时为 **890 passed**。以下检查在仓库根目录执行，交互测试需要 Chrome 和已导入多篇互相引用的论文，问答及译文界面测试使用模拟返回值。
+
+```bash
+node --test scripts/test_reading_sync.cjs
+uv run --directory apps/api python ../../scripts/verify_local.py
+uv run --directory apps/api python ../../scripts/verify_interactions.py
+```
 
 干净克隆缺少 `pdf/` 时，运行下面的脚本下载 arXiv 公开论文：
 
@@ -235,7 +266,11 @@ CI 配置在 `.github/workflows/ci.yml`：每次 push 与 pull request 运行 `r
 - `scripts/eval_review_dedupe.py`：综述 Future Work 去重评测（线上 3 个主题 + 4 组确定性对照）；
 - `scripts/run_evals.py`：一条命令依次跑检索、QA、Agent、多跳、综述去重五类评测（默认线上地址，可 `--skip-*`）；
 - `scripts/eval_fusion.py`：BM25 与向量通道的 RRF / 加权融合对照（18 题，结果文件 `build/eval-fusion.*`）；
-- `scripts/eval_repeat.py`：多轮重复采样评测（QA / Agent / 多跳，可配轮数），输出各轮通过数与不稳定题清单。
+- `scripts/eval_repeat.py`：多轮重复采样评测（QA / Agent / 多跳，可配轮数），输出各轮通过数与不稳定题清单；
+- `scripts/eval_claim_support.py`：引文是否支撑结论的规则 / LLM 裁判实验（默认不接入生产）；
+- `scripts/eval_multimodal.py`：公式编号召回与表格检出基线；
+- `scripts/ui_smoke.py`：无额外依赖的无头浏览器前端冒烟（11 个视图、文献库与阅读器数据检查）；
+- `scripts/backup_data.sh`：`data/papers` 备份与条目校验（默认排除切块缓存）。
 
 覆盖：切块的边界条件、BM25 排序与单复数归并、RRF 去重、守卫的三级匹配、
 Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资料库恢复、
@@ -251,7 +286,7 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 - **去重策略**：warn/keep/replace 三种策略、同文件重传是无操作（不删原件）、
   "哪一版更新"只看 PDF 生成日期且两版都取不到日期时拒绝猜、批量上传的部分成功、
   21 个文件在读之前就被拦下。
-- **流式问答**：七种事件的顺序、`error` 绝不伴随 `done`、无召回时不发 token、
+- **流式问答**：基础事件和可选复核事件的顺序、`error` 绝不伴随 `done`、无召回时不发 token、
   模型逐 token 吐 JSON 时的解析、断连时不泄漏生成器。
 - **综述**：0 召回时不再退回首页作者名单、多条检索式合并去重、单条检索式坏掉不影响整批、
   参考文献表永不进证据、Future Work 只从正文里找。
@@ -295,10 +330,11 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 | 文件 | 内容 |
 |---|---|
 | [`docs/TECH.md`](docs/TECH.md) | 技术文档正文：架构、五个关键技术、评测、局限性；含 16 张图（15 张实机截图 + 1 张系统架构图）与创新点说明（PDF 30 页，`build/技术文档.pdf`） |
-| [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) | 69 篇实验记录（E-001–E-069），每条带实测数字 |
+| [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) | 实验记录（E-001–E-085），每条带实测数字 |
 | [`docs/PLAN.md`](docs/PLAN.md) | 设计与取舍记录：原计划砍掉了什么、为什么 |
-| [`docs/PROMPT-AUDIT.md`](docs/PROMPT-AUDIT.md) | **Prompt 审计记录**：13 份系统提示词的调用点、温度、输出契约、服务端校验与降级路径，附 12 条带前后数字的调优记录与 7 条现存风险 |
-| [`docs/DEFENSE.md`](docs/DEFENSE.md) | **答辩问答准备**：十二个会被问到的问题，每题给一句话答案 + 追问准备 + 数字出处，另附三个"不要答"的坑 |
+| [`docs/PROMPT-AUDIT.md`](docs/PROMPT-AUDIT.md) | **Prompt 审计记录**：13 份系统提示词的调用点、温度、输出契约、服务端校验与降级路径，附带前后数字的调优记录与现存风险 |
+| [`docs/DEFENSE.md`](docs/DEFENSE.md) | **答辩材料**：20 页 PPT 逐页大纲、讲稿提示、5 个必答问题口径、3 分钟架构讲解、2 分钟 Prompt 审计要点与数字出处；草稿 PPT 为 `build/答辩PPT-草稿.pptx` |
+| [`docs/DEMO-12.md`](docs/DEMO-12.md) | **12 月版演示脚本**：视频分镜与逐段口播、现场 Demo 精简版、异常降级方案与录制前检查清单 |
 | [`docs/ACCEPTANCE-RUN-2026-11-16.md`](docs/ACCEPTANCE-RUN-2026-11-16.md) | **线上验收记录**：在真实部署上按清单执行一遍的原始证据（含复现命令与已知局限） |
 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | **五分钟验收清单**：点击位置 → 预期结果 → 结果缺失时的含义（给评审或临时接手的人） |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | 部署到云服务器的完整步骤（含已知坑、回滚标签与对策） |
@@ -309,7 +345,7 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 
 | 环境变量 | 说明 |
 |---|---|
-| `DEEPSEEK_API_KEY` | 必填，生成与检索词扩展 |
+| `DEEPSEEK_API_KEY` | 模型生成、翻译、语义复核与模型改写需要。仅查证据可用本地术语表。 |
 | `DEEPSEEK_BASE_URL` | 可选，默认 `https://api.deepseek.com` |
 | `LLM_MODEL` | 可选，默认 `deepseek-chat` |
 | `PAPER_STORE_DIR` | 可选，PDF 落盘目录，默认 `data/papers`（OCR 缓存置于同级 `ocr_cache/`） |
@@ -318,7 +354,7 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 | `ARXIV_TLS13` | 可选，设 `1` 就只用默认协议、不退回 TLS 1.2。不设时按主机自动选：连接建立失败时改用另一种协议重发一次，并记录成功的那一种（见 `docs/EXPERIMENTS.md` E-013、E-016） |
 | `PAPER_TRACKING_SCHEDULER` | 可选，设 `0` 关掉 arXiv 追踪的后台定时器（每 60 秒检查一次是否有到期的订阅）。单测里默认关着（见 `docs/EXPERIMENTS.md` E-042） |
 | `SEMANTIC_SCHOLAR_API_KEY` | 可选。不配时 Semantic Scholar 作为一个来源会被限流（429），界面标注为「暂不可用」，其余来源不受影响 |
-| `RETRIEVAL_DENSE` | 可选。设 `1` 时问答额外并行一条向量通道（需本地 `models/bge-small-en-v1.5`）；不设则纯词法。实测向量通道在这套语料上没有净增益（E-004），默认关闭 |
+| `RETRIEVAL_DENSE` | 默认 `0` 仅用 BM25。`auto` 按问题选择，首次建索引时仅用 BM25。`1` 同步等待向量索引。向量检索需要本地 `models/bge-small-en-v1.5`。 |
 
 `.env` 已在 `.gitignore` 里，密钥不进仓库。
 
@@ -328,10 +364,23 @@ Q&A 的"编造引用必须被丢弃"、HTTP 层的降级与去重、重启后资
 > 云服务器（腾讯云轻量 2C4G · Ubuntu 22.04）上的完整步骤见 **[docs/DEPLOY.md](docs/DEPLOY.md)**——
 > 从放行端口到 `docker compose up -d --build`，命令可以直接复制。
 
-### 构建与启动（推荐 Compose）
+### 构建与启动（Compose v2.24 及以上）
+
+在仓库根目录执行。以下 Bash 命令只在缺少配置时复制模板，在 Linux 上仅为全新的数据目录设置容器用户权限。已有 `data/` 请先确认 UID 10001 能读写该目录及已有的 `papers/` 与缓存目录。Docker Desktop 使用桌面端的目录共享设置。
 
 ```bash
-cp .env.example .env          # 填入 DEEPSEEK_API_KEY；不要把 .env 提交或打进镜像
+if [ ! -e .env ] && [ ! -L .env ]; then
+  (umask 077 && cp -n .env.example .env)
+fi
+if [ "$(uname -s)" = Linux ] && [ ! -e ./data ] && [ ! -L ./data ]; then
+  sudo install -d -m 0750 -o 10001 -g 10001 ./data
+fi
+```
+
+如需生成式功能，在 `.env` 中填写 `DEEPSEEK_API_KEY`。完成以上准备后启动服务。
+
+```bash
+docker compose config --quiet
 docker compose up --build -d
 docker compose ps             # 等 health 变成 healthy
 curl http://127.0.0.1:8017/api/health
@@ -339,7 +388,7 @@ curl http://127.0.0.1:8017/api/health
 
 打开 <http://127.0.0.1:8017/>（本机容器），前端仍由同一个容器托管。
 
-只用 Docker、不经 Compose：
+仅用 Docker 时，先按上文准备 `.env` 和数据目录，再执行以下命令。
 
 ```bash
 docker build -t research-agent-api:local .
@@ -363,7 +412,7 @@ docker run --rm -p 8017:8017 \
 
 | 变量 | 必填 | 默认值 | 用途 |
 |---|---|---|---|
-| `DEEPSEEK_API_KEY` | 是（否则模型接口降级） | 空 | 生成、检索词扩展、中译英 |
+| `DEEPSEEK_API_KEY` | 按需 | 空 | 模型生成、翻译、语义复核、检索词改写 |
 | `DEEPSEEK_BASE_URL` | 否 | `https://api.deepseek.com` | DeepSeek API 地址 |
 | `LLM_MODEL` | 否 | `deepseek-chat` | 模型名 |
 | `LLM_STREAM_TIMEOUT` | 否 | `60` | 流式响应两次 token 之间的最长等待（秒） |
@@ -372,7 +421,7 @@ docker run --rm -p 8017:8017 \
 | `ARXIV_TLS13` | 否 | 空（按主机自动在 1.3 / 1.2 之间试） | 设 `1` 只走默认协议，不再退回 TLS 1.2 |
 | `SEMANTIC_SCHOLAR_API_KEY` | 否 | 空 | 填了才走 Semantic Scholar；不填则这一路稳定 429，界面标为「暂不可用」 |
 | `PAPER_TRACKING_SCHEDULER` | 否 | 开（每 60 秒一跳） | 设 `0` 关掉 arXiv 追踪的后台定时器 |
-| `RETRIEVAL_DENSE` | 否 | 空（纯词法） | 设 `1` 时并行一条向量通道，需同时挂 `models/` |
+| `RETRIEVAL_DENSE` | 否 | `0`（纯词法） | `1` 同步建索引，`auto` 按问题选择并在后台建索引。容器需挂载 BGE 子目录。 |
 | `PORT` | 否 | `8017` | 仅 Docker 启动命令使用；应用代码不直接读取 |
 
 `.env.example` 只含占位符。密钥通过 `env_file` / `--env-file` / `-e` 注入，**不要写进 Dockerfile、
@@ -382,12 +431,14 @@ docker run --rm -p 8017:8017 \
 
 - Compose 挂载 `./data:/app/data`，上传的 PDF、sidecar 与解析缓存都在宿主机上，容器重建不丢。
 - 镜像内声明了 `VOLUME ["/app/data"]`，即使不用 Compose 也不会把资料写进镜像层。
-- Linux 宿主机上容器以 UID 10001 运行；如果 `./data` 属于别的用户，会写不进去，
-  可执行 `sudo chown -R 10001:10001 ./data`，或改用命名卷。
-- 向量检索是可选通道：默认走纯词法 BM25，不加载模型亦可运行。要开启时做两件事 ——
-  把本地 `models/` 只读挂进容器（Compose 文件里已留注释行），并设 `RETRIEVAL_DENSE=1`。
-  两者缺一不可：只挂模型不会自动启用，因为向量通道在这套语料上没有净增益（E-004），
-  默认关闭是有意为之。问答返回体的 `dense_channel` 字段表示这次有没有真的走向量。
+- Linux 容器以 UID 10001 运行。已有卷出现权限错误时，用 `ls -ldn ./data ./data/papers` 核对属主和权限，按现有数据的访问策略仅授权需要读写的路径。请保留已有文件的属主。
+
+### 可选向量检索
+
+默认 `RETRIEVAL_DENSE=0` 使用 BM25。启用时准备 `models/bge-small-en-v1.5/`，取消 Compose 中该子目录的只读挂载注释，然后修改 `.env` 并执行 `docker compose up -d --force-recreate api`。只挂 BGE 子目录即可保留镜像内 `/app/models/mfr` 的公式识别模型。
+
+- `auto` 对数量、指定章节和显式公式等问题优先走词法。适合向量检索的文献在索引尚未就绪时，本次请求只用 BM25。每个服务进程有 1 个后台建索引线程，同时最多接收 4 篇文献（含在建）。已有任务的同篇请求复用该任务，队列已满时本次直接用 BM25。索引就绪后，后续合适的问题才融合词法与向量结果。
+- `1` 在文档大小允许时同步等待索引，首次请求可能较慢。模型不可用或文档超过 200 块时保留词法检索。问答响应中的 `dense_channel` 表示该请求是否实际使用向量。
 
 ### 健康检查
 
@@ -407,14 +458,14 @@ docker run --rm -p 8017:8017 \
   `uv.lock` 记录了清华源的下载地址；Dockerfile 检测到 `PYPI_INDEX_URL` 与锁文件不一致时，
   会自动改为重新解析依赖（默认清华源路径仍严格按锁文件安装，保持可复现）。
 - **接口返回 `degraded=true` 或提示缺少 key**：先确认 `.env` 存在并被注入
-  （`docker compose config` 可查看最终配置）。不要为了省事把 key 写进 Dockerfile 或镜像历史。
+  （用 `docker compose config --quiet` 检查配置，用 `/api/health` 的 `llm_configured` 核对服务状态）。不要将密钥写入 Dockerfile 或镜像历史。
 - **容器 healthy 但写 PDF 报权限错误**：见上面「数据卷」的 UID/权限说明。
 - **端口被占用**：改 `.env` 里的 `PORT`，或直接 `PORT=8018 docker compose up -d`；
   Compose 的宿主机端口与容器端口会一起变。
 
 ### 镜像体积
 
-多阶段构建，最终镜像只包含 `python:3.11-slim` 运行时 + `/app/.venv` + 源码与前端；
+多阶段构建，最终镜像包含 `python:3.11-slim` 运行时、`/app/.venv`、源码、前端和构建时下载的公式识别模型。
 `models/`（约 128MB）、`pdf/`、`data/`、`.git`、`__pycache__`、`.env` 均由 `.dockerignore` 排除。
 依赖里刻意没有 torch，主要体积来自 onnxruntime、numpy、pymupdf 与运行时 apt 依赖；
 2026-12-20 腾讯云轻量实测镜像 **1.58 GB**（基础镜像 `python:3.11-slim` 190 MB，`docs/DEPLOY.md`）。

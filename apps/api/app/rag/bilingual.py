@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import os
 import re
+from collections import OrderedDict
 from dataclasses import dataclass
+from threading import Lock
 
 from app.parsing.chunker import Chunk
 
@@ -48,13 +50,15 @@ class Translation:
     model: str
 
 
-# 一个模块级 dict 就够：进程内命中即可，没有跨进程共享的需求。
-_CACHE: dict[tuple[str, int], Translation] = {}
+CACHE_LIMIT = 256
+_CACHE: OrderedDict[tuple[str, int, str], Translation] = OrderedDict()
+_CACHE_LOCK = Lock()
 
 
 def clear_cache() -> None:
     """测试用：不同用例的桩译文不能互相串味。"""
-    _CACHE.clear()
+    with _CACHE_LOCK:
+        _CACHE.clear()
 
 
 def split_paragraphs(text: str) -> list[str]:
@@ -95,12 +99,13 @@ def translate_chunk(
 
     `llm_call` 可注入，测试里替换掉就不会真的发网络请求。
     """
-    key = (paper_id, chunk.index)
-    cached = _CACHE.get(key)
-    if cached is not None:
-        return cached
-
     model = os.environ.get("LLM_MODEL", DEFAULT_MODEL)
+    key = (paper_id, chunk.index, model)
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+        if cached is not None:
+            _CACHE.move_to_end(key)
+            return cached
     paragraphs = split_paragraphs(chunk.text)
     if not paragraphs:
         return Translation(paragraphs=[], degraded=False, model=model)
@@ -123,7 +128,7 @@ def translate_chunk(
 
     # 段数对不上：只按 min 长度配对，多出来的原文留空译文，不编造。
     translations = _translations(raw)
-    degraded = len(translations) != len(paragraphs)
+    degraded = len(translations) != len(paragraphs) or not all(translations)
     result = Translation(
         paragraphs=[
             Paragraph(en=en, zh=translations[i] if i < len(translations) else "")
@@ -132,7 +137,11 @@ def translate_chunk(
         degraded=degraded,
         model=model,
     )
-    # 这次确实调过模型（花过钱），即使段数不符也缓存，重复请求不再扣费；
-    # 上面的失败分支不缓存，网络恢复后还能重试成功。
-    _CACHE[key] = result
+    # 残缺译文允许重试。只保留最近使用的完整结果，网络请求不持锁。
+    if not degraded:
+        with _CACHE_LOCK:
+            _CACHE[key] = result
+            _CACHE.move_to_end(key)
+            while len(_CACHE) > CACHE_LIMIT:
+                _CACHE.popitem(last=False)
     return result

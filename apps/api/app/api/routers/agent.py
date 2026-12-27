@@ -45,6 +45,7 @@ class AgentPlanStepOut(BaseModel):
     tool: str
     args: dict
     why: str = Field(description="模型给出的、为什么要这一步")
+    depends_on: list[int] | None = None
     parallel_group: int | None = Field(
         default=None,
         description="同组步骤并发执行；None 表示按顺序。模型不标时由服务端按只读规则自动补齐")
@@ -53,13 +54,27 @@ class AgentPlanStepOut(BaseModel):
 class AgentPlanOut(BaseModel):
     task: str
     role: str = Field(default="general", description="本次由哪个专才角色处理（Multi-Agent 路由结果）")
+    role_title: str = Field(default="", description="任务使用的角色集合")
     role_keyword: str = Field(default="", description="命中的路由关键词；空表示落到通用角色")
     steps: list[AgentPlanStepOut]
     degraded: bool = Field(description="True=模型不可用，steps 是规则式降级计划")
     notes: list[str] = Field(default_factory=list, description="被丢弃的步骤及原因")
 
 
+class RankedPaperOut(BaseModel):
+    """仅公开图谱工具计算出的库内排名，不作为模型生成的引文。"""
+
+    label: str
+    paper_ids: list[str]
+    rank: float
+    betweenness: float
+    cited_by: int
+
+
 class AgentTraceOut(BaseModel):
+    ranked_papers: list[RankedPaperOut] = Field(default_factory=list)
+    plan_id: int = 0
+    batch: int = 0
     step: int = Field(description="执行序号，从 1 开始；0 表示该步骤被丢弃、未执行")
     tool: str
     args: dict
@@ -96,7 +111,7 @@ def _plan_out(plan: Plan) -> AgentPlanOut:
         task=plan.task,
         steps=[
             AgentPlanStepOut(id=s.id, tool=s.tool, args=s.args, why=s.why,
-                             parallel_group=s.parallel_group)
+                             parallel_group=s.parallel_group, depends_on=s.depends_on)
             for s in plan.steps
         ],
         degraded=plan.degraded,
@@ -124,7 +139,7 @@ def agent_plan(req: AgentPlanRequest) -> AgentPlanOut:
     role, keyword = route(req.task)
     plan = plan_task(req.task, papers, role=role)
     out = _plan_out(plan)
-    out.role, out.role_keyword = role.name, keyword
+    out.role, out.role_keyword, out.role_title = role.name, keyword, role.title
     return out
 
 
@@ -133,9 +148,12 @@ def agent_run(req: AgentPlanRequest) -> AgentRunOut:
     """规划 + 执行 + 动态追加 + 收尾，返回完整 trace。"""
     papers = _papers_or_400()
     role, keyword = route(req.task)
-    result = run_task(req.task, papers, role=role)
+    registry = deps.registry
+    result = run_task(
+        req.task, papers, role=role, graph_loader=lambda: registry.graph(snapshot=papers),
+    )
     plan_out = _plan_out(result.plan)
-    plan_out.role, plan_out.role_keyword = role.name, keyword
+    plan_out.role, plan_out.role_keyword, plan_out.role_title = role.name, keyword, role.title
     return AgentRunOut(
         task=result.task,
         role=role.name,
@@ -143,12 +161,15 @@ def agent_run(req: AgentPlanRequest) -> AgentRunOut:
         trace=[
             AgentTraceOut(
                 step=entry.step,
+                plan_id=entry.plan_id,
+                batch=entry.batch,
                 tool=entry.tool,
                 args=entry.args,
                 why=entry.why,
                 ok=entry.ok,
                 took_ms=entry.took_ms,
                 observation_preview=entry.observation_preview,
+                ranked_papers=entry.ranked_papers,
                 dropped_reason=entry.dropped_reason,
             )
             for entry in result.trace

@@ -10,8 +10,7 @@ PDF 里公式是**排好版的字形**，不是 LaTeX 源码。实测（`1706.03
 | y = ϕ₀ + ϕ₁x | `f[x, ϕ] y = = ϕ0 + ϕ1x.`（分式横线不是字，分子分母的读序被拼在一起） |
 
 也就是说：**文本层能告诉你"这里有一个公式、是第几个"，但还原不出公式本身。**
-要真的 LaTeX，得靠数学 OCR（pix2tex 一类）或 arXiv 的源码包，两样都没做，
-也不假装做了 —— 拼一个看起来像 LaTeX 的字符串出来，比不给更坏。
+本模块只做定位。需要 LaTeX 时，另由数学 OCR 对裁图按需识别，结果仍须核对。
 
 所以这一层给四样东西：在**第几页**、**编号**（式 (1)）、**坐标**（前端按它裁图，
 图是准的）、以及一段**明说有损**的版面文本（给检索用，不给数学用）。
@@ -41,18 +40,19 @@ import pymupdf
 # 但两栏大书的后面几百页也没人在演示里翻）。
 MAX_ANALYZE_PAGES = 40
 # 缓存格式版本：字段一改就 +1，否则老缓存会被当成新格式读进来
-CACHE_VERSION = 1
+CACHE_VERSION = 5
 
 # 公式编号：整行只有 `(1)` / `(2.1)` / `(12)`。不认 `[1]`（那是参考文献）、
 # 不认 `1.`（那是章节号）、不认 `(A.1)`（附录里常见，但目前没有对应的版面判据，
 # 认了还得再编一套，先不认）。
 NUMBER = re.compile(r"^\(\s*(\d{1,3}(?:\.\d{1,3})*)\s*\)$")
 
+# TeX Gyre Pagella 等正文字体也含 TeX 前缀。只保留该系列中带 Math 的字体。
 # 数学字体：Computer Modern 家族（CMMI 数学斜体、CMSY 符号、CMEX 大运算符、
 # CMR 罗马体数字）、MSBM（AMS 黑板粗）、STIX / Latin Modern / XITS（现代模板）。
 # 命中任意一种说明这一段落在数学排版里。
 MATH_FONT = re.compile(
-    r"CMMI|CMSY|CMEX|CMR\d|MSBM|Symbol|Euclid|STIX|Latin ?Modern|XITS|TeX", re.IGNORECASE
+    r"CMMI|CMSY|CMEX|CMR\d|MSBM|Symbol|Euclid|STIX|Latin ?Modern|XITS|TeX(?!Gyre(?!\w*Math))|NewTXMI|LibertineMathMI", re.IGNORECASE
 )
 
 # 图注/表注开头的行。编号窗口里出现它，说明这一行不是公式体
@@ -265,25 +265,49 @@ def _formula_at(
     # 公式体在编号**左边**；上下窗口按编号行高伸缩 —— 带根号/分式的公式比正文高，
     # 固定的 14pt 会把根号下面那层分母漏在框外。
     slack = max(14.0, number_line.height * BAND_SLACK)
-    band = [
-        line
-        for line in lines
+    # 连续编号的式子可能只隔一个行距。按同一栏相邻编号的中点分区，
+    # 避免初选或扩展时把旁边的整条公式并到当前框中。
+    y = number_line.middle
+    neighbors = [
+        line.middle for line in lines
         if line is not number_line
+        and abs(line.bbox[2] - number_line.bbox[2]) <= COLUMN_EDGE_TOLERANCE
+        and NUMBER.fullmatch(line.text)
+    ]
+    top = (y + max((m for m in neighbors if m < y), default=-float("inf"))) / 2
+    bottom = (y + min((m for m in neighbors if m > y), default=float("inf"))) / 2
+    candidates = [
+        line for line in lines
+        if top <= line.middle < bottom
         and line.bbox[2] <= number_line.bbox[0] - 2
         and (column_left is None or line.bbox[0] >= column_left - 4)
-        and abs(line.middle - number_line.middle) <= slack
+        and not NUMBER.match(line.text)
+        and line.text.lower() != "and"
+        and not re.match(r"^(?:where|denote|here|with|let)\b", line.text, re.IGNORECASE)
     ]
+    band = [line for line in candidates if abs(line.middle - number_line.middle) <= slack]
     if not band:
         return None
 
-    total = sum(line.chars for line in band)
-    math = sum(line.math_chars for line in band)
-    if not total or math / total < MIN_MATH_RATIO:
-        return None
     if any(CAPTION_HEAD.match(line.text) for line in band):
         return None
+    # 排除与编号不相交的长正文。只有主行确有数学字符时才允许靠过滤提高占比。
+    filtered = [
+        line for line in band
+        if line.math_chars or line.chars < 16
+        or (line.bbox[1] < number_line.bbox[3] and line.bbox[3] > number_line.bbox[1])
+    ]
+    if len(filtered) != len(band) and not any(
+        line.math_chars and abs(line.middle - number_line.middle) <= number_line.height / 2
+        for line in filtered
+    ):
+        return None
+    band = filtered
+    total = sum(line.chars for line in band)
+    if not total or sum(line.math_chars for line in band) / total < MIN_MATH_RATIO:
+        return None
 
-    band = _grow(band, lines, number_line)
+    band = _grow(band, candidates, number_line)
     total = sum(line.chars for line in band)
     math = sum(line.math_chars for line in band)
 

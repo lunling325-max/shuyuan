@@ -1,16 +1,15 @@
-"""LLM 客户端（DeepSeek）。
-
-刻意保持极简：只依赖标准库，方便在没装好依赖时先跑通链路。
-正式接入流式响应时再换 httpx。
-"""
+"""DeepSeek 客户端。错误消息可直接展示，不回显上游正文与连接细节。"""
 
 from __future__ import annotations
 
 import http.client
 import json
+import math
 import os
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from contextlib import suppress
 from typing import Any
 
 
@@ -18,23 +17,65 @@ class LLMError(RuntimeError):
     pass
 
 
-def _post(payload: dict[str, Any], *, timeout: int = 180) -> dict[str, Any]:
+def _request(payload: dict[str, Any]) -> urllib.request.Request:
     key = os.environ.get("DEEPSEEK_API_KEY")
     if not key:
         raise LLMError("缺少环境变量 DEEPSEEK_API_KEY")
 
     base = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
-    req = urllib.request.Request(
-        f"{base}/chat/completions",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-    )
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    if payload.get("stream"):
+        headers["Accept"] = "text/event-stream"
+    try:
+        return urllib.request.Request(
+            f"{base}/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+        )
+    except (TypeError, ValueError, RecursionError):
+        raise LLMError("大模型地址或请求格式无效") from None
+
+
+def _http_error(exc: urllib.error.HTTPError) -> LLMError:
+    # 网关错误页可能回显鉴权头或整份输入。只取状态码，关闭响应，不读取正文。
+    with suppress(OSError, http.client.HTTPException):
+        exc.close()
+    message = {
+        401: "大模型鉴权失败，请检查配置",
+        403: "大模型拒绝访问，请检查权限",
+        429: "大模型请求受限，请稍后重试",
+    }.get(exc.code, "大模型请求失败")
+    return LLMError(f"HTTP {exc.code}: {message}")
+
+
+def _post(payload: dict[str, Any], *, timeout: int = 180) -> dict[str, Any]:
+    req = _request(payload)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:  # noqa: UP041
-        detail = exc.read().decode("utf-8", "replace")[:400]
-        raise LLMError(f"HTTP {exc.code}: {detail}") from exc
+            body = resp.read()
+    except urllib.error.HTTPError as exc:
+        raise _http_error(exc) from None
+    except (OSError, http.client.HTTPException, ValueError, OverflowError) as exc:
+        if isinstance(getattr(exc, "reason", exc), TimeoutError):
+            raise LLMError("大模型请求超时，请稍后重试") from None
+        raise LLMError("大模型连接失败，请检查网络与配置") from None
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise LLMError("大模型未返回有效的 UTF-8 JSON 响应") from None
+    if not isinstance(data, dict):
+        raise LLMError("大模型响应结构异常")
+    return data
+
+
+def _message(data: dict[str, Any]) -> dict[str, Any]:
+    try:
+        message = data["choices"][0]["message"]
+    except (KeyError, IndexError, TypeError):
+        raise LLMError("大模型响应结构异常") from None
+    if not isinstance(message, dict):
+        raise LLMError("大模型响应缺少有效消息")
+    return message
 
 
 def chat(
@@ -43,6 +84,7 @@ def chat(
     system: str | None = None,
     temperature: float = 0.2,
     json_mode: bool = False,
+    timeout: int = 180,
     model: str | None = None,
 ) -> str:
     """单轮对话，返回文本内容。"""
@@ -60,11 +102,11 @@ def chat(
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
 
-    data = _post(payload)
-    try:
-        return data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError) as exc:
-        raise LLMError(f"响应结构异常: {json.dumps(data, ensure_ascii=False)[:300]}") from exc
+    data = _post(payload, timeout=timeout) if timeout != 180 else _post(payload)
+    content = _message(data).get("content")
+    if not isinstance(content, str):
+        raise LLMError("大模型未返回文本内容")
+    return content
 
 
 def chat_tools(
@@ -95,11 +137,18 @@ def chat_tools(
         "tools": tools,
         "tool_choice": "auto",
     }
-    data = _post(payload)
-    try:
-        return data["choices"][0]["message"]
-    except (KeyError, IndexError) as exc:
-        raise LLMError(f"响应结构异常: {json.dumps(data, ensure_ascii=False)[:300]}") from exc
+    message = _message(_post(payload))
+    calls = message.get("tool_calls")
+    if calls is not None and (
+        not isinstance(calls, list) or any(
+            not isinstance(call, dict) or not isinstance(call.get("function"), dict)
+            for call in calls
+        )
+    ):
+        raise LLMError("大模型工具调用格式无效")
+    if not calls and not isinstance(message.get("content"), str):
+        raise LLMError("大模型未返回工具调用或文本内容")
+    return message
 
 
 def tool_schemas(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -139,6 +188,8 @@ def first_json_object(raw: str) -> dict[str, Any] | None:
             obj, _end = _DECODER.raw_decode(text, i)
         except json.JSONDecodeError:
             continue
+        except (ValueError, RecursionError):
+            return None
         if isinstance(obj, dict):
             return obj
     return None
@@ -150,12 +201,14 @@ def chat_json(
     system: str | None = None,
     temperature: float = 0.1,
     model: str | None = None,
+    timeout: int = 180,
 ) -> dict[str, Any]:
     """结构化输出，返回解析后的 JSON 对象。"""
-    raw = chat(user, system=system, temperature=temperature, json_mode=True, model=model)
+    raw = chat(user, system=system, temperature=temperature, json_mode=True, model=model,
+               timeout=timeout)
     parsed = first_json_object(raw)
     if parsed is None:
-        raise LLMError(f"模型未返回合法 JSON: {raw[:300]}")
+        raise LLMError("模型未返回合法 JSON")
     return parsed
 
 
@@ -186,16 +239,12 @@ def stream_chat(
     """流式单轮对话，逐 delta 产出 content 文本。
 
     协议是 DeepSeek 的 SSE：每一帧形如 `data: {json}`，最后以 `data: [DONE]` 结束。
-    只 yield `choices[0].delta.content`，其余帧（role、finish_reason、心跳）一律跳过。
+    只产出文本片段。接受 [DONE] 或 finish_reason=stop，避免把意外断流当作完整回答。
 
     注意这是一个**生成器**：函数体在第一次 `next()` 时才执行，所以
     "缺 key" 也是在开始迭代时抛 LLMError，而不是调用时。调用方若需要
     "开始流之前"就知道模型不可用，应自己先检查环境变量。
     """
-    key = os.environ.get("DEEPSEEK_API_KEY")
-    if not key:
-        raise LLMError("缺少环境变量 DEEPSEEK_API_KEY")
-
     messages: list[dict[str, str]] = []
     if system:
         messages.append({"role": "system", "content": system})
@@ -207,16 +256,7 @@ def stream_chat(
         "temperature": temperature,
         "stream": True,
     }
-    base = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
-    req = urllib.request.Request(
-        f"{base}/chat/completions",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream",
-        },
-    )
+    req = _request(payload)
 
     # urllib 只有一个 timeout，它同时约束连接与每次读。60 秒足够覆盖
     # 两个 token 之间正常的最大间隔；关键是**必须有上限**，否则半死连接
@@ -225,12 +265,14 @@ def stream_chat(
         timeout = float(os.environ.get("LLM_STREAM_TIMEOUT", "60"))
     except ValueError:  # 配错了也要能跑，别让一个环境变量把流式接口变成 500
         timeout = 60.0
+    if not math.isfinite(timeout) or timeout <= 0:
+        timeout = 60.0
 
     resp = None
     try:
         resp = urllib.request.urlopen(req, timeout=timeout)
         for raw_line in resp:
-            line = raw_line.decode("utf-8", "replace").strip()
+            line = raw_line.decode("utf-8").strip()
             if not line or not line.startswith("data:"):
                 continue
             data = line[5:].strip()
@@ -238,22 +280,36 @@ def stream_chat(
                 return
             try:
                 frame = json.loads(data)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 # SSE 偶尔会有心跳或半截帧。跳过单帧，不要把整条流打断。
                 continue
-            try:
-                delta = frame["choices"][0]["delta"].get("content")
-            except (KeyError, IndexError, AttributeError, TypeError):
-                # role 帧、finish_reason 帧没有 content，属于正常情况。
+            if isinstance(frame, dict) and frame.get("error"):
+                raise LLMStreamError("大模型在生成过程中返回错误，请稍后重试")
+            choices = frame.get("choices") if isinstance(frame, dict) else None
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
                 continue
-            if delta:
-                yield delta
-    except urllib.error.HTTPError as exc:  # noqa: UP041
-        detail = exc.read().decode("utf-8", "replace")[:400]
-        raise LLMError(f"HTTP {exc.code}: {detail}") from exc
-    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
-        # 走到这里说明请求已经发出、正在读流；典型是连接被重置或 read 超时。
-        raise LLMStreamError(f"流式响应中断: {exc}") from exc
+            choice = choices[0]
+            reason = choice.get("finish_reason")
+            # 截断帧后也可能紧跟 [DONE]，不能等到 [DONE] 才判断是否完整。
+            if reason == "length":
+                raise LLMStreamError("模型输出达到长度上限，回答不完整，请缩小问题范围")
+            if reason == "content_filter":
+                raise LLMStreamError("模型输出被过滤，回答不完整")
+            if reason is not None and reason != "stop":
+                raise LLMStreamError("大模型生成异常结束，回答不完整")
+            delta = choice.get("delta")
+            content = delta.get("content") if isinstance(delta, dict) else None
+            if isinstance(content, str) and content:
+                yield content
+            if reason == "stop":
+                return
+        raise LLMStreamError("大模型流式响应缺少结束标记，回答不完整，请稍后重试")
+    except urllib.error.HTTPError as exc:
+        raise _http_error(exc) from None
+    except (OSError, http.client.HTTPException, ValueError, OverflowError) as exc:
+        if isinstance(getattr(exc, "reason", exc), TimeoutError):
+            raise LLMStreamError("大模型流式响应超时，请稍后重试") from None
+        raise LLMStreamError("大模型流式响应中断，请稍后重试") from None
     finally:
         # 单独兜住 close 的异常：否则它会在 GeneratorExit 传播途中
         # 被上面的 except OSError 捕获，把干净退出变成 "generator ignored GeneratorExit"。

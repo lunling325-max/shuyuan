@@ -1,7 +1,7 @@
 """核查一台服务上的文献库有没有覆盖赛题点名的测试用例。
 
-    uv run python ../../scripts/check_testcases.py                      # 查线上
-    uv run python ../../scripts/check_testcases.py --server http://127.0.0.1:8017
+    uv run python ../../scripts/check_testcases.py                      # 查本机
+    uv run python ../../scripts/check_testcases.py --server <待检查的服务地址>
 
 为什么要这个脚本：赛题 3.1/3.2 点名了四份文件（v1、v7、扫描件、541 页教材）。
 「本地能演示」不等于「评审打开网站能用」—— 曾经在本地库里把这四份都验过，
@@ -18,7 +18,7 @@ import json
 import sys
 import urllib.request
 
-DEFAULT_SERVER = "http://43.142.244.119"
+DEFAULT_SERVER = "http://127.0.0.1:8017"
 
 
 def fetch(server: str) -> list[dict]:

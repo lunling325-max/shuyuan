@@ -3,7 +3,7 @@
 > 给评审（和临时接手的人）用：**点哪里 → 该看到什么 → 看不到意味着什么**。
 > 每一步都标了预估耗时，全部走完约 5 分钟。技术细节不在这里，在 `TECH.md`。
 >
-> 线上：<http://43.142.244.119/>　本地：`./scripts/dev.sh`（Windows `.\scripts\dev.ps1`）
+> 线上：<http://43.142.244.119/>　本地：`bash scripts/dev.sh`（Windows `.\scripts\dev.ps1`）
 >
 > **版本提醒（2026-12-20 重新部署）**：线上为 12 月版本（20 篇文献 / 1139 页 / 1863 块、
 > KaTeX 公式渲染、Agent 角色路由与并行调用、代码仓库链接与综述 Future Work 去重）。
@@ -43,8 +43,8 @@
 **动手前先跑这一条**（10 秒，比点十下都值）：
 
 ```
-uv run python ../../scripts/check_testcases.py                 # 查线上
-uv run python ../../scripts/check_testcases.py --server http://127.0.0.1:8017   # 查本地
+uv run python ../../scripts/check_testcases.py                 # 默认查本地 8017
+uv run python ../../scripts/check_testcases.py --server http://43.142.244.119  # 查线上
 ```
 
 它核查赛题 3.1/3.2 点名的四份素材是否都在库里：v1 矢量、v7、扫描件、≥500 页教材。
@@ -221,7 +221,8 @@ OCR 误差会被逐句对齐算成改动，实测只剩 **40.0%**，界面上也
 
 ## 10. 如果要做更硬的验证
 
-- `cd apps/api && uv run pytest -q` —— 821 项（有 `pdf/` 时全部通过；干净克隆缺少演示 PDF 时为 453 passed / 368 skipped）；
+- 在仓库根执行 `uv run --project apps/api python scripts/verify_official.py`。脚本另启本机服务，从临时空库录入四份样本，核验重复上传、冷 OCR、服务重启、版本差异和检索页码。可用 `--dir` 指定样本目录。
+- `cd apps/api && uv run pytest -q` —— 890 项（2026-12-27 本地含 17 份样本，缺少 PDF 时按样本跳过）；
 - `uv run python scripts/eval_qa.py` —— 24 题人工标注集，重算引用准确率（会走模型，有额度成本）；
 - `uv run python scripts/eval_retrieval.py` —— 18 题检索评测，可冻结模型改写结果做对比。
 

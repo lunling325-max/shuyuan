@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import os
-import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -68,11 +67,10 @@ from app.api.schemas import (
 )
 from app.bibtex import to_bibtex
 from app.config import load_dotenv
-from app.rag.answer import answer_question, augment_table_evidence
+from app.rag.answer import answer_question
 from app.rag.bilingual import translate_chunk
 from app.rag.copilot import build_outline
-from app.rag.query import expand_query, looks_relational, retrieve
-from app.retrieval.dense_switch import dense_for
+from app.rag.qa_retrieval import prepare_qa
 from app.versioning import classify, diff_versions, jaccard
 from app.versioning_summary import DiffSummary, change_to_dict, summarize_diff
 
@@ -202,6 +200,7 @@ def citation_graph(max_external: int = 24) -> GraphOut:
                 cites=n.cites,
                 cited_by=n.cited_by,
                 rank=n.rank,
+                betweenness=n.betweenness,
                 x=n.x,
                 y=n.y,
             )
@@ -543,33 +542,13 @@ def compare(paper_id: str, other_id: str, summarize: bool = True) -> CompareOut:
     )
 
 
-_CHAPTER_HINT = re.compile(r"第\s*(\d{1,2})\s*章|chapter\s+(\d{1,2})", re.IGNORECASE)
-
-
-def _chapters_in(question: str) -> set[int] | None:
-    """问题里点名的章号（"第 9 章" / "Chapter 9"）。
-
-    只做一件确定性的事：把数字抽出来交给检索层并入候选章节。
-    没有点名就返回 None，行为与之前完全一致。
-    """
-    nums = {int(a or b) for a, b in _CHAPTER_HINT.findall(question or "")}
-    return nums or None
-
-
 @app.post("/api/papers/{paper_id}/qa", response_model=AnswerOut)
 def ask(paper_id: str, req: QARequest) -> AnswerOut:
     paper = _get(paper_id)
     t0 = time.perf_counter()
 
-    queries = expand_query(req.question) if req.expand else [req.question]
     trace: dict = {}
-    hits = retrieve(
-        req.question, retriever=paper.bm25, k=req.k, expand=req.expand,
-        queries=queries, trace=trace, dense=dense_for(paper),
-        hint_chapters=_chapters_in(req.question),
-        relational=looks_relational(req.question),
-    )
-    hits = augment_table_evidence(req.question, hits, paper.bm25.chunks)
+    _, hits = prepare_qa(paper, req, trace)
     candidate_chunks = trace.get("candidates", 0) if trace.get("narrowed") else 0
 
     if req.mode == "retrieve" or not hits:
@@ -582,6 +561,8 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
             corpus_chunks=trace.get("corpus", 0),
             candidate_chunks=candidate_chunks,
             dense_channel=bool(trace.get("dense_channel")),
+            contextual=trace["contextual"],
+            dense_status=trace.get("dense_status", "off"),
             mode="retrieve",
             scanned=paper.scanned,
         )
@@ -594,6 +575,8 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
             hits=hits,
             index=paper.text_index,
             doc_id=paper.id,
+            history=req.history,
+            review_support=req.review_support,
         )
     except LLMError as exc:
         # 大模型不可用不该让整个问答 500：降级成"只给证据"，前端照常能演示
@@ -617,6 +600,8 @@ def ask(paper_id: str, req: QARequest) -> AnswerOut:
         corpus_chunks=trace.get("corpus", 0),
         candidate_chunks=candidate_chunks,
         dense_channel=bool(trace.get("dense_channel")),
+        contextual=trace["contextual"],
+        dense_status=trace.get("dense_status", "off"),
         mode="answer",
         scanned=paper.scanned,
     )
